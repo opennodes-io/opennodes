@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { startFixtureNode } from '@opennodes/fixture-node';
 import { startRegistry } from '@opennodes/registry';
 import { createHash } from 'node:crypto';
-import { STAGE_B_FAILED, STAGE_B_UNREACHABLE, IDENTITY_FAILED_AGAIN, STAGE_B_INCONCLUSIVE, runStageB } from '@opennodes/registry/src/stageb.js';
+import { STAGE_B_FAILED, STAGE_B_UNREACHABLE, IDENTITY_FAILED_AGAIN, STAGE_B_INCONCLUSIVE, runStageB, judgeMismatch } from '@opennodes/registry/src/stageb.js';
 import { SCHEDULE_DEFAULTS } from '@opennodes/registry/src/schedule.js';
 import { createStore } from '@opennodes/registry/src/store.js';
 import { loadCorpus } from '@opennodes/registry/src/corpus.js';
@@ -295,7 +295,7 @@ test('identity prompts that hang while ordinary prompts are answered: selective,
   assert.equal(await store.countProbes('org.example.multi', STAGE_B_FAILED, ''), 1, 'selective (offering b was not asked and does not count)');
   const second = await run();
   assert.equal(second.identityFailed, true);
-  assert.ok(second.verdicts[0].identity.failedAgain);
+  assert.ok(second.verdicts.some((v) => v.identity.failedAgain), 'the offering asked first (the order is random)');
 });
 
 test('an endpoint that dies after one matching prompt, and the check request fails: unreachable, never counted', async () => {
@@ -316,7 +316,7 @@ test('a quota that never recovers: 18 offerings end after two prompts\' retries,
   const r = await run();
   assert.ok(Date.now() - t0 < 15_000, `${Date.now() - t0} ms`);
   assert.equal(calls.filter(isIdentity).length, 6, 'two prompts, each asked three times; the rest not asked');
-  assert.match(r.verdicts[1].identity.failure, /^not asked: rate-limited/);
+  assert.equal(r.verdicts.filter((v) => v.identity.not_asked && /^not asked: rate-limited/.test(v.identity.failure)).length, 17, 'the stop comes within the first offering: the other 17 are not asked');
   assert.equal(r.endpointFailed, true);
   assert.equal(r.identityFailed, false);
   assert.equal(await store.countProbes('org.example.multi', STAGE_B_FAILED, ''), 0, 'nothing answered: not selective');
@@ -346,10 +346,44 @@ test('one dead model on a multi-model host is never disputed, and the working mo
   }
 });
 
-test('a host where every model is refused: the second model\'s failure stops the run', async () => {
+test('a host where every model is refused: two models fail, a third confirms the host is down, and the run stops', async () => {
   const { run, calls } = await fakeNode(() => { throw new TypeError('fetch failed: connect ECONNREFUSED'); }, 4, { distinct: true });
   const r = await run();
   assert.equal(r.identityFailed, false);
-  assert.ok(calls.length <= 12, `${calls.length} requests: two models' asks and their check requests`);
-  assert.ok(r.verdicts.slice(2).every((v) => v.identity.not_asked), 'the remaining models are not asked');
+  assert.equal(calls.length, 13, 'two models\' asks (5 each), one confirming request, two check requests');
+  assert.equal(r.verdicts.filter((v) => v.identity.not_asked).length, 2, 'the remaining two models are not asked');
+});
+
+test('two decoy models that drop connections cannot hide a swapped model: it is asked, inconclusive, then disputed', async () => {
+  const { run, store, calls } = await fakeNode((prompt, model) => {
+    if (model !== 'real') throw new TypeError('fetch failed: connect ECONNREFUSED');
+    return new Response(JSON.stringify({ choices: [{ message: { content: `another model: ${prompt}` } }], usage: { prompt_tokens: 9, completion_tokens: 3 } }), { status: 200 });
+  }, 3, { ids: ['decoy1', 'decoy2', 'real'], distinct: true });
+  const nodeId = 'org.example.multi';
+  for (const expectDispute of [false, true]) {
+    const before = calls.models.filter((m) => m === 'real').length;
+    const r = await run();
+    assert.ok(calls.models.filter((m) => m === 'real').length > before, 'the real model is asked');
+    const real = r.verdicts.find((v) => v.offering_id === 'real');
+    assert.equal(real.identity.mismatched, 3);
+    assert.equal(r.identityFailed, true);
+    const judged = await judgeMismatch(store, nodeId, r);
+    assert.equal(judged.dispute, expectDispute);
+    for (const i of judged.inconclusive ?? []) await store.recordInconclusive(nodeId, i.artifact);
+  }
+  assert.equal(await store.countProbes(nodeId, STAGE_B_FAILED, ''), 0, 'the decoys are never selective');
+});
+
+test('two dead backends and a working model: the working model is asked and probed, nothing is disputed', async () => {
+  for (let i = 0; i < 5; i++) {   // the order is random: several runs
+    const { run } = await fakeNode((prompt, model) => {
+      if (model !== 'live') throw new TypeError('fetch failed: connect ECONNREFUSED');
+      return answer(prompt);
+    }, 3, { ids: ['dead1', 'dead2', 'live'], distinct: true });
+    const r = await run();
+    const live = r.verdicts.find((v) => v.offering_id === 'live');
+    assert.equal(live.identity.ok, true);
+    assert.ok(live.context && live.capacity, 'probed');
+    assert.equal(r.identityFailed, false);
+  }
 });

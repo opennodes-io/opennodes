@@ -6,14 +6,15 @@ Two gaps in revision 17, found 29 Nov.
 
 | # | Where | Change |
 |---|---|---|
-| F1 | ONP-3 §4a.4 (Endpoint failures) | Only an answer from the same model (`binding.model_id`) after a failed identity ask makes the failure selective; an endpoint that answered and then went down is not, and neither is one dead backend of a multi-model host while another model answers. Before a registry stops sending to a model it found unreachable, it SHOULD send that model one ordinary request that cannot be told from a blind invocation; when it is answered, the run goes on and the failures are selective. A model found unreachable SHOULD NOT stop the run for the node's other models. Before, a node that timed out only on identity prompts was taken for one that is down, so it was never selective and kept `community` without a judgement; and an endpoint that matched one prompt and then went down counted as selective. |
+| F1 | ONP-3 §4a.4 (Endpoint failures) | Only an answer from the same model (`binding.model_id`) after a failed identity ask makes the failure selective; an endpoint that answered and then went down is not, and neither is one dead backend of a multi-model host while another model answers. Before a registry stops sending to a model it found unreachable, it SHOULD send that model one ordinary request that cannot be told from a blind invocation; when it is answered, the run goes on and the failures are selective. A model found unreachable SHOULD NOT stop the run for the node's other models, and identity prompts SHOULD be asked in an order the operator cannot choose; the host counts as down only once a request to a model not yet asked fails too. Before, a node that timed out only on identity prompts was taken for one that is down, so it was never selective and kept `community` without a judgement; and an endpoint that matched one prompt and then went down counted as selective. |
 | F2 | ONP-3 §4a.4 (Endpoint failures) | A quota that does not come back MUST NOT hold a run for long: the reference registry stops asking identity prompts once two prompts in a row have used up their `429` retries, and records the rest as not asked (never selective). Before, every prompt of every offering waited out its `429` retries, about an hour for 18 offerings and up to 3.6 hours with `Retry-After`. |
 
 Reference implementation (not yet released):
 
 - `@opennodes/registry`, `stageb.js`:
   - The run's requests go through `answerClock`, which counts every answered chat request (a `200` with a reply text) per model. Each failed identity ask records the count at that point (`last_failure_seq`), and `endpointFailedOf` counts a failure as selective only when the same model answered after it. Identity prompts that were never asked (`not_asked`) are never selective. The rule that looked at answers anywhere in the run (`answeredOtherwise`) is removed.
-  - A timeout or connection error marks that model unreachable (`downModels`), and its remaining offerings are not asked. The whole host counts as down (`down`: nothing more is sent) only when a model that answered earlier in the run fails that way, or a second model does.
+  - A timeout or connection error marks that model unreachable (`downModels`), and its remaining offerings are not asked. The whole host counts as down (`down`: nothing more is sent) when a model that answered earlier in the run fails that way. A second model failing that way only makes the host `suspect`: before the next offering, one ordinary request to a model not yet asked decides, and only a timeout or connection error there marks the host down.
+  - The identity pass asks the offerings in a random order per run (option `random`); verdicts and the context and capacity probes keep card order.
   - After the identity pass, each model found unreachable gets one ordinary request (a chat prompt from the corpus, temperature 0, 64 tokens, the usual timeout). When it is answered, that model's context and capacity probes run as usual; the node's other models are probed either way.
   - `endpoint.rateLimited` is set once two prompts in a row have used up their `429` retries. After that, the run's remaining identity prompts are recorded as `not asked: rate-limited`.
 - Tests: 3 more in `endpoint-failures.test.js`:
@@ -21,7 +22,9 @@ Reference implementation (not yet released):
   - an endpoint that goes down after one matching prompt;
   - 18 offerings behind a quota that never comes back;
   - one dead model on a two-model host (a `502` or a refused connection, in either order): never disputed, and the working model is still asked and probed;
-  - every model refused: the run stops after the second model.
+  - every model refused: the run stops after two models and one confirming request;
+  - two decoy models that drop connections and a swapped model: the swapped model is asked every run, inconclusive, then disputed; the decoys are never selective;
+  - two dead backends and a working model: the working model is asked and probed.
 
 ## Draft 0.1, revision 17 — 2026-11-29: endpoint failures in Stage B are retried and not judged
 

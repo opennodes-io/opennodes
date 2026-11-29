@@ -268,8 +268,11 @@ async function probeIdentity(safeFetch, pin, offering, refs, on409, retry = IDEN
       failure = r.failure;
       lastFailureSeq = endpoint.clock.seq;   // only this model's answer after this makes the failure selective
       if (r.thrown) {
-        // The host is down when a model that answered in this run fails this way, or a second model does.
-        if (endpoint.answeredModels.has(model()) || [...endpoint.downModels].some((m) => m !== model())) endpoint.down = true;
+        // The host is down when a model that answered in this run fails this way. A second model
+        // failing makes it only suspect: before the next offering, one ordinary request to a model not
+        // yet asked confirms it (runStageB), so two decoy models listed first cannot hide the others.
+        if (endpoint.answeredModels.has(model())) endpoint.down = true;
+        else if ([...endpoint.downModels].some((m) => m !== model())) endpoint.suspect = true;
         endpoint.downModels.add(model());
       }
       // Two prompts in a row that used up their 429 retries: the quota is not coming back in this run.
@@ -499,7 +502,7 @@ async function endpointFailedOf(store, nodeId, verdict, before, clock) {
  */
 export async function runStageB(store, nodeId, card, {
   safeFetch, capacity = {}, corpus = DEV_CORPUS, vendors = vendorTable(), signed = true, identitySample = IDENTITY_SAMPLE,
-  revisionMoved = null, maxExcused409 = MAX_EXCUSED_409, identityRetry = IDENTITY_RETRY,
+  revisionMoved = null, maxExcused409 = MAX_EXCUSED_409, identityRetry = IDENTITY_RETRY, random = Math.random,
 } = {}) {
   // The card the run pins: the one held, until a refusal beyond the bound re-pins the fetched one.
   const pin = { card };
@@ -522,11 +525,24 @@ export async function runStageB(store, nodeId, card, {
   safeFetch = answerClock(safeFetch, endpoint.clock);
 
   // First every offering's identity prompts, then the heavier probes: the run's own load (context
-  // probes, capacity ramps) must not rate-limit a later offering's identity asks.
-  for (const listed of card.offerings) {
-    if (!testable(listed)) continue;
+  // probes, capacity ramps) must not rate-limit a later offering's identity asks. In a random order,
+  // so that the operator cannot choose which models are asked first.
+  const order = card.offerings.filter(testable);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  for (const listed of order) {
     const offering = pinned(listed);
     const verdict = { offering_id: offering.offering_id, artifact: offering.model?.artifact ?? null, identity: null, context: null, capacity: null };
+    const model = offering.binding?.model_id ?? null;
+    if (endpoint.suspect && !endpoint.down && !endpoint.downModels.has(model) && !endpoint.answeredModels.has(model)) {
+      // Two models failed with a timeout or connection error: is the host down? One ordinary request
+      // (like a blind invocation) to this model, not yet asked, decides. Answered, or any reply at
+      // all: the host is up, and the run goes on asking. A timeout or connection error: the host is down.
+      endpoint.suspect = false;
+      try { await chatOnce(safeFetch, pin.card, offering, corpus.chatPrompt()); } catch { endpoint.down = true; }
+    }
 
     verdict.identity = await identityOf(store, nodeId, safeFetch, pin, offering, { corpus, vendors, identitySample, on409, identityRetry, endpoint });
     if (verdict.identity.stale) {
@@ -546,6 +562,9 @@ export async function runStageB(store, nodeId, card, {
     }
     verdicts.push(verdict);
   }
+  // Verdicts (and the heavier probes) in card order.
+  const cardIndex = new Map(card.offerings.map((o, i) => [o.offering_id, i]));
+  verdicts.sort((a, b) => cardIndex.get(a.offering_id) - cardIndex.get(b.offering_id));
 
   // Each model found unreachable (a timeout or connection error, nothing answered since) gets one
   // ordinary request before the run stops sending to it, like a blind invocation (a chat prompt,
