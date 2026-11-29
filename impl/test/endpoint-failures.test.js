@@ -216,19 +216,26 @@ test('401, 403 and 408 are endpoint failures, not refusals: a lapsed probe key i
 });
 
 /** A node with two chat offerings of one artefact behind a fake endpoint; `reply(prompt)` returns a Response or throws. */
-async function fakeNode(reply, count = 2) {
+async function fakeNode(reply, count = 2, { ids = null, distinct = false } = {}) {
   const store = await createStore(':memory:');
   const nodeId = 'org.example.multi';
-  const artifact = 'ollama:example:7b';
   const sha = (s) => createHash('sha256').update(s).digest('hex');
-  await store.addFingerprints(artifact, CORPUS.identity.slice(0, 8).map((prompt) => ({ prompt, expected_hash: sha(`ref: ${prompt}`) })));
-  const offering = (id) => ({ offering_id: id, model: { artifact }, binding: { profile: 'onp.openai.chat/v1', model_id: 'example' }, serving: { context_window: 2048 } });
-  const card = { onp: '0.1', revision: 'r1', node: { id: nodeId }, endpoints: { openai: 'http://node.invalid/v1' }, offerings: Array.from({ length: count }, (_, i) => offering(String.fromCharCode(97 + i))) };
+  // distinct: each offering serves its own model (its own artefact and references), as on a multi-model host.
+  const artifactOf = (id) => (distinct ? `ollama:example-${id}:7b` : 'ollama:example:7b');
+  const offeringIds = ids ?? Array.from({ length: count }, (_, i) => String.fromCharCode(97 + i));
+  for (const artifact of new Set(offeringIds.map(artifactOf))) {
+    await store.addFingerprints(artifact, CORPUS.identity.slice(0, 8).map((prompt) => ({ prompt, expected_hash: sha(`ref: ${prompt}`) })));
+  }
+  const offering = (id) => ({ offering_id: id, model: { artifact: artifactOf(id) }, binding: { profile: 'onp.openai.chat/v1', model_id: distinct ? id : 'example' }, serving: { context_window: 2048 } });
+  const card = { onp: '0.1', revision: 'r1', node: { id: nodeId }, endpoints: { openai: 'http://node.invalid/v1' }, offerings: offeringIds.map(offering) };
   const calls = [];
+  calls.models = [];
   const safeFetch = async (url, opts) => {
-    const prompt = JSON.parse(opts.body).messages[0].content;
+    const body = JSON.parse(opts.body);
+    const prompt = body.messages[0].content;
     calls.push(prompt);
-    return reply(prompt);
+    calls.models.push(body.model);
+    return reply(prompt, body.model);
   };
   const run = () => runStageB(store, nodeId, card, { safeFetch, corpus: loadCorpus(CORPUS), capacity: FAST, identityRetry: RETRY });
   return { store, run, calls };
@@ -271,7 +278,7 @@ test('a refused connection ends the run in a few asks: the check request fails t
   assert.ok(Date.now() - t0 < 5_000);
   assert.equal(calls.length, 6, 'the first prompt and its 2 retries, one ask each for the other two prompts, then one ordinary request');
   assert.ok(calls.slice(0, 5).every(isIdentity) && !isIdentity(calls[5]), 'the last one is an ordinary prompt');
-  assert.deepEqual(r.verdicts.map((v) => [v.identity.unreachable, v.skipped]), [[true, 'endpoint unreachable'], [true, 'endpoint unreachable']]);
+  assert.deepEqual(r.verdicts.map((v) => [v.identity.unreachable, v.skipped]), [[true, 'model unreachable'], [true, 'model unreachable']]);
   assert.equal(r.endpointFailed, true);
   assert.equal(r.identityFailed, false);
   assert.equal(await store.countProbes('org.example.multi', STAGE_B_FAILED, ''), 0, 'down is not selective');
@@ -313,4 +320,36 @@ test('a quota that never recovers: 18 offerings end after two prompts\' retries,
   assert.equal(r.endpointFailed, true);
   assert.equal(r.identityFailed, false);
   assert.equal(await store.countProbes('org.example.multi', STAGE_B_FAILED, ''), 0, 'nothing answered: not selective');
+});
+
+test('one dead model on a multi-model host is never disputed, and the working model is still asked and probed', async (t) => {
+  const refused = () => { throw new TypeError('fetch failed: connect ECONNREFUSED'); };
+  const bad502 = () => new Response('{"error":"bad gateway"}', { status: 502 });
+  const cases = [
+    ['502, good first', bad502, ['good', 'dead']], ['502, dead first', bad502, ['dead', 'good']],
+    ['refused, good first', refused, ['good', 'dead']], ['refused, dead first', refused, ['dead', 'good']],
+  ];
+  for (const [label, dead, ids] of cases) {
+    await t.test(label, async () => {
+      const { run, store, calls } = await fakeNode((prompt, model) => (model === 'dead' ? dead() : answer(prompt)), 2, { ids, distinct: true });
+      for (let i = 0; i < 2; i++) {
+        const r = await run();
+        assert.equal(r.identityFailed, false, `run ${i + 1}: not disputed`);
+        assert.equal(r.endpointFailed, true);
+        const good = r.verdicts.find((v) => v.offering_id === 'good');
+        assert.equal(good.identity.ok, true, 'the working model is asked');
+        assert.ok(good.context && good.capacity, 'and probed');
+      }
+      assert.equal(await store.countProbes('org.example.multi', STAGE_B_FAILED, ''), 0, 'the dead model is never selective');
+      assert.ok(calls.models.includes('good'));
+    });
+  }
+});
+
+test('a host where every model is refused: the second model\'s failure stops the run', async () => {
+  const { run, calls } = await fakeNode(() => { throw new TypeError('fetch failed: connect ECONNREFUSED'); }, 4, { distinct: true });
+  const r = await run();
+  assert.equal(r.identityFailed, false);
+  assert.ok(calls.length <= 12, `${calls.length} requests: two models' asks and their check requests`);
+  assert.ok(r.verdicts.slice(2).every((v) => v.identity.not_asked), 'the remaining models are not asked');
 });

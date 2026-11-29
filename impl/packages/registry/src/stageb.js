@@ -127,19 +127,31 @@ export const IDENTITY_RETRY = Object.freeze({ pausesMs: [2_000, 8_000], rateLimi
 /** Why identity prompts were not asked: two prompts in a row used up their 429 retries. */
 const RATE_LIMITED = 'not asked: rate-limited (two prompts in a row got 429 after their retries)';
 /**
- * The run's view of the node's endpoint, shared by its offerings: `down` after a timeout or connection
- * error until something answers; `limited`/`rateLimited` for the 429 stop; `clock` counts the run's
- * answered requests (a 200 with a reply text), so a failure is selective only if an answer came after it.
+ * The run's view of the node, shared by its offerings. Per model (`binding.model_id`): `downModels`
+ * after a timeout or connection error until that model answers, `answeredModels` once one has. `down`:
+ * the whole host, when a model that answered earlier in the run fails that way, or a second model does
+ * (one dead backend on a multi-model host must not hide the others). `limited`/`rateLimited` for the
+ * 429 stop (a quota is per key: node-wide). `clock` counts the run's answered requests per model (a
+ * 200 with a reply text), so a failure is selective only if the same model answered after it.
  */
-const runEndpoint = () => ({ down: false, limited: 0, rateLimited: false, clock: { seq: 0, lastAnswer: 0 } });
-/** `safeFetch` that advances `clock` on every answered chat request (a 200 whose JSON carries a reply text). */
+const runEndpoint = () => ({
+  down: false, downModels: new Set(), answeredModels: new Set(), limited: 0, rateLimited: false,
+  clock: { seq: 0, lastAnswer: new Map() },
+});
+/** Whether a model is not to be waited on: the host or that model was found unreachable. */
+const unreachableModel = (endpoint, model) => endpoint.down || endpoint.downModels.has(model);
+/** `safeFetch` that advances `clock` for the request's model on every answered chat request (a 200 whose JSON carries a reply text). */
 function answerClock(safeFetch, clock) {
   return async (url, opts, timeoutMs) => {
     const res = await safeFetch(url, opts, timeoutMs);
     const text = await res.text();
     let body = null;
     try { body = JSON.parse(text); } catch { /* not JSON */ }
-    if (res.status === 200 && typeof body?.choices?.[0]?.message?.content === 'string') clock.lastAnswer = ++clock.seq;
+    if (res.status === 200 && typeof body?.choices?.[0]?.message?.content === 'string') {
+      let model = null;
+      try { model = JSON.parse(opts?.body ?? 'null')?.model ?? null; } catch { /* no model */ }
+      clock.lastAnswer.set(model, ++clock.seq);
+    }
     return new Response([204, 205, 304].includes(res.status) ? null : text, { status: res.status, headers: res.headers });
   };
 }
@@ -240,27 +252,34 @@ async function probeIdentity(safeFetch, pin, offering, refs, on409, retry = IDEN
     }
   };
   const pause = (ms) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : null);
+  const model = () => current.binding?.model_id ?? null;
   // {hash} | {refused: true} | {failed: true} | {} (the run stops: `stop`).
   const ask = async (prompt, again = true) => {
     if (endpoint.rateLimited) { notAsked++; failure = RATE_LIMITED; return { failed: true }; }
     let r = await once(prompt);
-    // An endpoint failure is asked again, once per pause; once the run has found the endpoint
-    // unreachable (`endpoint.down`, shared by the run's offerings), not again until something answers.
-    for (let i = 0; r.failure && !endpoint.down && i < retry.pausesMs.length; i++) {
+    // An endpoint failure is asked again, once per pause; once the run has found this model (or the
+    // host) unreachable, not again until it answers.
+    for (let i = 0; r.failure && !unreachableModel(endpoint, model()) && i < retry.pausesMs.length; i++) {
       const base = (r.status429 ? retry.rateLimitPausesMs : retry.pausesMs)[i] ?? 0;
       await pause(Math.max(base, Math.min(r.retryAfter ?? 0, retry.retryAfterCapMs)));
       r = await once(prompt);
     }
     if (r.failure) {
       failure = r.failure;
-      lastFailureSeq = endpoint.clock.seq;   // only an answer after this makes the failure selective
-      if (r.thrown) endpoint.down = true;
+      lastFailureSeq = endpoint.clock.seq;   // only this model's answer after this makes the failure selective
+      if (r.thrown) {
+        // The host is down when a model that answered in this run fails this way, or a second model does.
+        if (endpoint.answeredModels.has(model()) || [...endpoint.downModels].some((m) => m !== model())) endpoint.down = true;
+        endpoint.downModels.add(model());
+      }
       // Two prompts in a row that used up their 429 retries: the quota is not coming back in this run.
       endpoint.limited = r.status429 ? endpoint.limited + 1 : 0;
       if (endpoint.limited >= 2) endpoint.rateLimited = true;
       return { failed: true };
     }
     endpoint.down = false;
+    endpoint.downModels.delete(model());
+    endpoint.answeredModels.add(model());
     endpoint.limited = 0;
     if (r.status) {
       // A 409, or another refusal (a 404 for a model dropped since the card was fetched): only a
@@ -304,8 +323,9 @@ async function probeIdentity(safeFetch, pin, offering, refs, on409, retry = IDEN
   const extra = { ...(retried ? { retried } : {}), ...(refused ? { refused } : {}), ...(unanswered ? { unanswered } : {}),
     ...(failed ? { failed, failure, last_failure_seq: lastFailureSeq } : {}), ...(failed && notAsked === failed ? { not_asked: true } : {}),
     ...(mismatched ? { mismatched } : {}), answered,
-    // Nothing answered and the endpoint unreachable: the run sends this offering nothing more.
-    ...(failed && !answered && endpoint.down ? { unreachable: true } : {}),
+    model: model(),
+    // Nothing answered and the model (or host) unreachable: the run sends this offering nothing more.
+    ...(failed && !answered && unreachableModel(endpoint, model()) ? { unreachable: true } : {}),
     ...(repinned ? { repinned, refused_repinned: refusedRepinned } : {}) };
   if (stop?.kind === 'stale') return { ok: false, matches, total: refs.length, ...extra, stale: true };
   if (stop?.kind === 'moved') return { ok: false, matches, total: refs.length, ...extra, moved: true, reason: stop.reason };
@@ -422,11 +442,13 @@ async function identityOf(store, nodeId, safeFetch, pin, offering, { corpus, ven
   const refs = (await store.getFingerprints(artifact)).filter((r) => corpus.usableReference(r.prompt));
   if (!refs.length) return { ok: false, unverified: true, reason: NO_REFERENCE };
   const asked = sample(refs, identitySample);
-  if (endpoint.down || endpoint.rateLimited) {
-    // An earlier offering found the endpoint unreachable (nothing has answered since) or rate-limited: not asked.
-    return { ok: false, matches: 0, total: asked.length, failed: asked.length, answered: 0, not_asked: true,
-      ...(endpoint.down ? { unreachable: true } : {}),
-      failure: endpoint.down ? 'not asked: the endpoint was unreachable for an earlier offering in this run' : RATE_LIMITED };
+  const model = offering.binding?.model_id ?? null;
+  if (unreachableModel(endpoint, model) || endpoint.rateLimited) {
+    // An earlier offering found this model or the host unreachable (nothing has answered since), or the key rate-limited: not asked.
+    const down = unreachableModel(endpoint, model);
+    return { ok: false, matches: 0, total: asked.length, failed: asked.length, answered: 0, not_asked: true, model,
+      ...(down ? { unreachable: true } : {}),
+      failure: down ? `not asked: ${endpoint.down ? 'the node' : 'this model'} was unreachable for an earlier offering in this run` : RATE_LIMITED };
   }
   return probeIdentity(safeFetch, pin, offering, asked, on409, identityRetry, endpoint);
 }
@@ -445,10 +467,11 @@ async function identityOf(store, nodeId, safeFetch, pin, offering, { corpus, ven
 async function endpointFailedOf(store, nodeId, verdict, before, clock) {
   const id = verdict.identity;
   if (id.ok || !id.failed || id.unanswered || id.mismatched || id.unverified || id.moved) return;
-  // Selective: the node answered something in this run after the offering's last failed identity ask
-  // (a later identity prompt, the check request, a context probe, a capacity request). Answers before
-  // it say nothing: an endpoint may have died since. Prompts never asked are never selective.
-  const selective = !id.not_asked && id.last_failure_seq != null && clock.lastAnswer > id.last_failure_seq;
+  // Selective: the same model answered something in this run after the offering's last failed
+  // identity ask (a later identity prompt, its check request, its context or capacity probes). Another
+  // model's answers say nothing (one backend of a multi-model host can be down), nor do answers before
+  // it (the model may have died since). Prompts never asked are never selective.
+  const selective = !id.not_asked && id.last_failure_seq != null && (clock.lastAnswer.get(id.model) ?? 0) > id.last_failure_seq;
   const what = `${id.failed} of ${id.total} identity prompts got no reply, even after retries (last: ${id.failure})`;
   if (selective && before >= MAX_FAILED_RUNS) {
     id.failedAgain = true;
@@ -524,23 +547,29 @@ export async function runStageB(store, nodeId, card, {
     verdicts.push(verdict);
   }
 
-  if (endpoint.down && verdicts.length) {
-    // A timeout or connection error, and nothing answered since. Before sending nothing more, one
-    // ordinary request, like a blind invocation (a chat prompt, temperature 0, 64 tokens, the usual
-    // timeout): a node that hangs only on identity prompts answers it, and its failures are then
-    // selective (the bound applies) and the run goes on; an endpoint that is down fails it too.
+  // Each model found unreachable (a timeout or connection error, nothing answered since) gets one
+  // ordinary request before the run stops sending to it, like a blind invocation (a chat prompt,
+  // temperature 0, 64 tokens, the usual timeout): a model that hangs only on identity prompts answers
+  // it, and its failures are then selective (the bound applies) and its probes run; a dead backend fails it.
+  for (const model of [...endpoint.downModels]) {
+    const verdict = verdicts.find((v) => v.identity?.model === model && !v.identity.not_asked) ?? verdicts.find((v) => v.identity?.model === model);
+    if (!verdict) continue;
     try {
-      const check = await chatOnce(safeFetch, pin.card, pinned({ offering_id: verdicts[0].offering_id }), corpus.chatPrompt());
-      if (check.status === 200 && typeof check.text === 'string') endpoint.down = false;
+      const check = await chatOnce(safeFetch, pin.card, pinned({ offering_id: verdict.offering_id }), corpus.chatPrompt());
+      if (check.status === 200 && typeof check.text === 'string') {
+        endpoint.downModels.delete(model);
+        endpoint.answeredModels.add(model);
+        endpoint.down = false;
+      }
     } catch { /* still down */ }
   }
 
   for (const verdict of verdicts) {
     let offering = pinned({ offering_id: verdict.offering_id });
-    if (endpoint.down) {
-      // The endpoint was unreachable when last asked: nothing more is sent (a context probe can wait
-      // up to an hour on a large window), and the run ends with what it has.
-      verdict.skipped = 'endpoint unreachable';
+    if (unreachableModel(endpoint, offering.binding?.model_id ?? null)) {
+      // The host or this model was unreachable when last asked: nothing more is sent to it (a context
+      // probe can wait up to an hour on a large window).
+      verdict.skipped = endpoint.down ? 'endpoint unreachable' : 'model unreachable';
       await endpointFailedOf(store, nodeId, verdict, failedRunsBefore, endpoint.clock);
       continue;
     }
