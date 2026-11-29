@@ -1,6 +1,6 @@
 # ONP specification changes
 
-## Draft 0.1, revision 18 — not yet released: a check request before giving up on an endpoint, a stop for exhausted quotas
+## Draft 0.1, revision 18 — 2026-11-29: a check request before giving up on an endpoint, a stop for exhausted quotas
 
 Two gaps in revision 17, found 29 Nov.
 
@@ -9,7 +9,7 @@ Two gaps in revision 17, found 29 Nov.
 | F1 | ONP-3 §4a.4 (Endpoint failures) | Only an answer from the same model (`binding.model_id`) after a failed identity ask makes the failure selective; an endpoint that answered and then went down is not, and neither is one dead backend of a multi-model host while another model answers. Before a registry stops sending to a model it found unreachable, it SHOULD send that model one ordinary request that cannot be told from a blind invocation; when it is answered, the run goes on and the failures are selective. A model found unreachable SHOULD NOT stop the run for the node's other models, and identity prompts SHOULD be asked in an order the operator cannot choose; the host counts as down only once a request to a model not yet asked fails too. Before, a node that timed out only on identity prompts was taken for one that is down, so it was never selective and kept `community` without a judgement; and an endpoint that matched one prompt and then went down counted as selective. |
 | F2 | ONP-3 §4a.4 (Endpoint failures) | A quota that does not come back MUST NOT hold a run for long: the reference registry stops asking identity prompts once two prompts in a row have used up their `429` retries, and records the rest as not asked (never selective). Before, every prompt of every offering waited out its `429` retries, about an hour for 18 offerings and up to 3.6 hours with `Retry-After`. |
 
-Reference implementation (not yet released):
+Reference implementation, released as registry 0.1.61 (PRs #44, #45); core, cli, ollama-router and onp-node are unchanged:
 
 - `@opennodes/registry`, `stageb.js`:
   - The run's requests go through `answerClock`, which counts every answered chat request (a `200` with a reply text) per model. Each failed identity ask records the count at that point (`last_failure_seq`), and `endpointFailedOf` counts a failure as selective only when the same model answered after it. Identity prompts that were never asked (`not_asked`) are never selective. The rule that looked at answers anywhere in the run (`answeredOtherwise`) is removed.
