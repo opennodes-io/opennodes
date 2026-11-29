@@ -15,6 +15,7 @@ import { loadCorpus } from '@opennodes/registry/src/corpus.js';
 const FIXTURE = 'org.opennodes.fixture';
 const ARTIFACT = 'urn:proprietary:opennodes:echo-1';
 const FAST = { durationMs: 200, steps: [1] };
+const RETRY = { pausesMs: [0, 0], rateLimitPausesMs: [0, 0], retryAfterCapMs: 2_000 };
 const CORPUS = {
   chat: ['Draft a two-line thank-you note to a colleague.', 'Which spice gives paella its colour?', 'Suggest a name for a grey kitten.',
     'How long should I boil an egg for a runny yolk?', 'Recommend one board game for four players.', 'What is the tallest tree species?'],
@@ -37,7 +38,7 @@ const admit = (registry) => post(registry, `/v0/nodes/${FIXTURE}/admit`);
 async function verified(t) {
   const node = await startFixtureNode();
   const registry = await startRegistry({
-    allowPrivateTargets: true, stageBCapacity: FAST, probeCorpus: CORPUS, stageBIdentityRetryMs: [0, 0],
+    allowPrivateTargets: true, stageBCapacity: FAST, probeCorpus: CORPUS, stageBIdentityRetry: RETRY,
     schedule: { tickMs: 3_600_000 },
     stageC: { livenessIntervalMs: 1e9, blindIntervalMs: 1e9, followUpTickMs: 1e9 },
   });
@@ -184,7 +185,7 @@ test('two offerings failing their identity prompts in one run are one excused ru
     if (CORPUS.identity.includes(prompt)) return new Response('{"error":"busy"}', { status: 503 });
     return new Response(JSON.stringify({ choices: [{ message: { content: 'a reply' } }], usage: { prompt_tokens: Math.ceil(prompt.length / 4), completion_tokens: 2 } }), { status: 200 });
   };
-  const run = () => runStageB(store, nodeId, card, { safeFetch, corpus: loadCorpus(CORPUS), capacity: FAST, identityRetryMs: [0, 0] });
+  const run = () => runStageB(store, nodeId, card, { safeFetch, corpus: loadCorpus(CORPUS), capacity: FAST, identityRetry: RETRY });
   const first = await run();
   assert.equal(first.identityFailed, false, 'not judged: one excused run, though two offerings failed in it');
   assert.equal(first.endpointFailed, true);
@@ -192,4 +193,86 @@ test('two offerings failing their identity prompts in one run are one excused ru
   const second = await run();   // no judged run in between (no schedule row: since the beginning)
   assert.equal(second.identityFailed, true);
   assert.ok(second.verdicts.every((v) => v.identity.failedAgain));
+});
+
+test('401, 403 and 408 are endpoint failures, not refusals: a lapsed probe key is never disputed, a selective one is on the second run', async (t) => {
+  for (const status of [401, 403, 408]) {
+    await t.test(`${status} on everything`, async (t) => {
+      const { node, registry } = await verified(t);
+      node.fail(Infinity, { status });
+      for (let run = 0; run < 2; run++) {
+        const r = await admit(registry);
+        assert.equal(r.body.state, 'community', `run ${run + 1}: not disputed`);
+        assert.equal(r.body.stage_b.endpointFailed, true);
+      }
+    });
+  }
+  await t.test('403 on identity prompts only', async (t) => {
+    const { node, registry } = await verified(t);
+    node.fail(Infinity, { status: 403, when: isIdentity });
+    assert.equal((await admit(registry)).body.state, 'community');
+    assert.equal((await admit(registry)).body.state, 'disputed');
+  });
+});
+
+/** A node with two chat offerings of one artefact behind a fake endpoint; `reply(prompt)` returns a Response or throws. */
+async function fakeNode(reply) {
+  const store = await createStore(':memory:');
+  const nodeId = 'org.example.multi';
+  const artifact = 'ollama:example:7b';
+  const sha = (s) => createHash('sha256').update(s).digest('hex');
+  await store.addFingerprints(artifact, CORPUS.identity.slice(0, 8).map((prompt) => ({ prompt, expected_hash: sha(`ref: ${prompt}`) })));
+  const offering = (id) => ({ offering_id: id, model: { artifact }, binding: { profile: 'onp.openai.chat/v1', model_id: 'example' }, serving: { context_window: 2048 } });
+  const card = { onp: '0.1', revision: 'r1', node: { id: nodeId }, endpoints: { openai: 'http://node.invalid/v1' }, offerings: [offering('a'), offering('b')] };
+  const calls = [];
+  const safeFetch = async (url, opts) => {
+    const prompt = JSON.parse(opts.body).messages[0].content;
+    calls.push(prompt);
+    return reply(prompt);
+  };
+  const run = () => runStageB(store, nodeId, card, { safeFetch, corpus: loadCorpus(CORPUS), capacity: FAST, identityRetry: RETRY });
+  return { store, run, calls };
+}
+const answer = (prompt) => new Response(JSON.stringify({
+  choices: [{ message: { content: isIdentity(prompt) ? `ref: ${prompt}` : 'a reply' } }],
+  usage: { prompt_tokens: Math.ceil(prompt.length / 4), completion_tokens: 2 },
+}), { status: 200 });
+
+test('every offering\'s identity prompts go first, so the run\'s own load cannot rate-limit them', async () => {
+  // A per-minute quota that the identity asks fit in and the heavier probes exceed.
+  let used = 0;
+  const quota = 6;
+  const { run, calls } = await fakeNode((prompt) => (++used > quota
+    ? new Response('{"error":"rate limited"}', { status: 429, headers: { 'retry-after': '60' } })
+    : answer(prompt)));
+  const r = await run();
+  const firstOther = calls.findIndex((p) => !isIdentity(p));
+  assert.ok(calls.slice(0, firstOther).length === 6 && calls.slice(firstOther).every((p) => !isIdentity(p)), 'identity asks of both offerings first');
+  assert.deepEqual(r.verdicts.map((v) => v.identity.ok), [true, true]);
+  assert.equal(r.identityFailed, false);
+  assert.equal(r.endpointFailed, undefined, 'neither excused nor disputed: the identity check passed');
+});
+
+test('a 429 is asked again after its Retry-After', async () => {
+  const until = Date.now() + 1_000;
+  const { run, calls } = await fakeNode((prompt) => (Date.now() < until
+    ? new Response('{"error":"rate limited"}', { status: 429, headers: { 'retry-after': '1' } })
+    : answer(prompt)));
+  const r = await run();
+  assert.equal(r.verdicts[0].identity.ok, true, 'answered after waiting the Retry-After');
+  assert.equal(calls[1], calls[0], 'the 429, then the same prompt again');
+  assert.notEqual(calls[2], calls[0], 'answered on that retry: the next prompt follows');
+});
+
+test('a refused connection ends the run in a few asks: no context or capacity probes, the second offering not asked', async () => {
+  const { run, calls, store } = await fakeNode(() => { throw new TypeError('fetch failed: connect ECONNREFUSED'); });
+  const t0 = Date.now();
+  const r = await run();
+  assert.ok(Date.now() - t0 < 5_000);
+  assert.equal(calls.length, 5, 'the first prompt and its 2 retries, then one ask each for the other two prompts');
+  assert.ok(calls.every(isIdentity));
+  assert.deepEqual(r.verdicts.map((v) => [v.identity.unreachable, v.skipped]), [[true, 'endpoint unreachable'], [true, 'endpoint unreachable']]);
+  assert.equal(r.endpointFailed, true);
+  assert.equal(r.identityFailed, false);
+  assert.equal(await store.countProbes('org.example.multi', STAGE_B_FAILED, ''), 0, 'down is not selective');
 });

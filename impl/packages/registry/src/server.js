@@ -49,7 +49,7 @@ export async function startRegistry({
   allowPrivateTargets = false,          // SSRF guard off only for dev/e2e
   dnsResolveTxt = resolveTxt,           // injectable for tests
   stageBCapacity = {},                  // e.g. { durationMs, steps } — shortened in tests
-  stageBIdentityRetryMs = null,         // pauses before re-asking an identity prompt after an endpoint failure (default stageb.js IDENTITY_RETRY_MS)
+  stageBIdentityRetry = null,           // {pausesMs, rateLimitPausesMs, retryAfterCapMs} for identity prompts after an endpoint failure (default stageb.js IDENTITY_RETRY)
   stageC = null,                        // { livenessIntervalMs, blindIntervalMs, failThreshold } to enable
   reimport = null,                      // { intervalMs, sources } to keep imported catalogs fresh
   adminToken = null,                    // bearer for admin routes; without it, loopback-only
@@ -322,7 +322,7 @@ export async function startRegistry({
       try {
         stageB = await runStageB(store, nodeId, card, {
           safeFetch: await authFetch(nodeId, card), capacity: stageBCapacity, corpus, vendors: await vendors(), signed: Boolean(revision?.sig_ok), revisionMoved,
-          ...(stageBIdentityRetryMs ? { identityRetryMs: stageBIdentityRetryMs } : {}),
+          ...(stageBIdentityRetry ? { identityRetry: stageBIdentityRetry } : {}),
         });
       } catch (err) {
         // The run could not finish: recorded, not judged (the tier stays), and run again within a day.

@@ -35,7 +35,7 @@ export const IDENTITY_MAX_TOKENS = 64;
  */
 export async function chatOnce(safeFetch, card, offering, content, maxTokens = IDENTITY_MAX_TOKENS, timeoutMs = 60_000) {
   const t0 = performance.now();
-  const { status, body } = await fetchJsonCapped(safeFetch, `${card.endpoints.openai}/chat/completions`, {
+  const { status, body, headers } = await fetchJsonCapped(safeFetch, `${card.endpoints.openai}/chat/completions`, {
     method: 'POST',
     // A reference capture from an endpoint that is not a node (no card) sends no ONP headers.
     headers: card.node ? {
@@ -55,6 +55,8 @@ export async function chatOnce(safeFetch, card, offering, content, maxTokens = I
     text: body?.choices?.[0]?.message?.content ?? null,
     usage: body?.usage ?? null,
     latencyMs: performance.now() - t0,
+    // A 429's or 503's Retry-After (seconds, or an HTTP date), for the identity retries.
+    retryAfter: headers?.get?.('retry-after') ?? null,
   };
 }
 
@@ -115,8 +117,22 @@ export const STAGE_B_INCONCLUSIVE = 'identity-inconclusive';
 /** Whether a reply's text is the reference's: the exact-output comparison of ONP-3 §4a.4. */
 export const matchesReference = (text, ref) => typeof text === 'string' && sha256(text) === ref.expected_hash;
 
-/** Pauses before asking an identity prompt again after an endpoint failure (5xx, 429, no reply text, timeout, connection error). */
-export const IDENTITY_RETRY_MS = Object.freeze([2_000, 8_000]);
+/**
+ * Asking an identity prompt again after an endpoint failure (a 5xx, a 429, a 401, 403 or 408, a 200
+ * without a reply text, a timeout, a connection error): the pauses before each retry; for a 429 the
+ * pauses are `rateLimitPausesMs` (a per-minute quota needs the last one to reach the next minute),
+ * and a Retry-After header, up to `retryAfterCapMs`, sets the pause when it is longer.
+ */
+export const IDENTITY_RETRY = Object.freeze({ pausesMs: [2_000, 8_000], rateLimitPausesMs: [5_000, 60_000], retryAfterCapMs: 120_000 });
+/** Statuses that are endpoint failures, not refusals (with every 5xx). 401/403: a lapsed or revoked probe key looks the same as a refusal. */
+const ENDPOINT_FAILURE_STATUSES = new Set([401, 403, 408, 429]);
+/** A Retry-After header in ms (seconds or an HTTP date), or null. */
+export function retryAfterMs(value, now = Date.now()) {
+  if (value == null || value === '') return null;
+  if (/^\d+$/.test(String(value).trim())) return Number(value) * 1000;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+}
 /**
  * Probe record of a Stage B run that ended "endpoint failed" while the node answered other requests
  * in it (selective). One is excused since the node's last judged run; with one already recorded, the
@@ -185,34 +201,37 @@ const sameModelClaim = (a, b) => a.model?.artifact === b.model?.artifact
  * parallel slots can change a temperature-0 reply now and then). A 409 counts as a reply that does
  * not match unless `on409` excuses it (makeOn409).
  */
-async function probeIdentity(safeFetch, pin, offering, refs, on409, retryMs = IDENTITY_RETRY_MS) {
+async function probeIdentity(safeFetch, pin, offering, refs, on409, retry = IDENTITY_RETRY, endpoint = { down: false }) {
   let matches = 0, retried = 0, refused = 0, refusedRepinned = 0, repinned = null, stop = null;
-  let answered = 0, failure = null, down = false;
+  let answered = 0, failure = null;
   let current = offering;
-  // One request. An endpoint failure (a 5xx, a 429, a 200 without a reply text, a timeout, a
-  // connection error) is {failure}; any other status is {status}, for the refusal rule below.
+  // One request. An endpoint failure (a 5xx, a 401, 403, 408 or 429, a 200 without a reply text, a
+  // timeout, a connection error) is {failure}; any other status is {status}, for the refusal rule below.
   const once = async (prompt) => {
     try {
-      const { status, text } = await chatOnce(safeFetch, pin.card, current, prompt);
+      const { status, text, retryAfter } = await chatOnce(safeFetch, pin.card, current, prompt);
       if (status === 200 && typeof text === 'string') return { text };
-      if (status === 200 || status === 429 || status >= 500) return { failure: status === 200 ? '200 without a reply text' : `status ${status}` };
+      if (status === 200 || status >= 500 || ENDPOINT_FAILURE_STATUSES.has(status)) {
+        return { failure: status === 200 ? '200 without a reply text' : `status ${status}`, status429: status === 429, retryAfter: retryAfterMs(retryAfter) };
+      }
       return { status };
     } catch (err) {
       return { failure: /abort|timeout/i.test(String(err?.name) + String(err?.message)) ? 'timeout' : 'connection error', thrown: true };
     }
   };
+  const pause = (ms) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : null);
   // {hash} | {refused: true} | {failed: true} | {} (the run stops: `stop`).
   const ask = async (prompt, again = true) => {
     let r = await once(prompt);
-    // An endpoint failure is asked again, up to retryMs.length times with those pauses; once a run has
-    // found the endpoint unreachable, it does not wait on it again until something answers.
-    for (const ms of down ? [] : retryMs) {
-      if (!r.failure) break;
-      if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+    // An endpoint failure is asked again, once per pause; once the run has found the endpoint
+    // unreachable (`endpoint.down`, shared by the run's offerings), not again until something answers.
+    for (let i = 0; r.failure && !endpoint.down && i < retry.pausesMs.length; i++) {
+      const base = (r.status429 ? retry.rateLimitPausesMs : retry.pausesMs)[i] ?? 0;
+      await pause(Math.max(base, Math.min(r.retryAfter ?? 0, retry.retryAfterCapMs)));
       r = await once(prompt);
     }
-    if (r.failure) { failure = r.failure; down ||= Boolean(r.thrown); return { failed: true }; }
-    down = false;
+    if (r.failure) { failure = r.failure; if (r.thrown) endpoint.down = true; return { failed: true }; }
+    endpoint.down = false;
     if (r.status) {
       // A 409, or another refusal (a 404 for a model dropped since the card was fetched): only a
       // revision that really moved excuses it; with the current revision pinned it does not match.
@@ -254,6 +273,8 @@ async function probeIdentity(safeFetch, pin, offering, refs, on409, retryMs = ID
   }
   const extra = { ...(retried ? { retried } : {}), ...(refused ? { refused } : {}), ...(unanswered ? { unanswered } : {}),
     ...(failed ? { failed, failure } : {}), ...(mismatched ? { mismatched } : {}), answered,
+    // Nothing answered and the endpoint unreachable: the run sends this offering nothing more.
+    ...(failed && !answered && endpoint.down ? { unreachable: true } : {}),
     ...(repinned ? { repinned, refused_repinned: refusedRepinned } : {}) };
   if (stop?.kind === 'stale') return { ok: false, matches, total: refs.length, ...extra, stale: true };
   if (stop?.kind === 'moved') return { ok: false, matches, total: refs.length, ...extra, moved: true, reason: stop.reason };
@@ -362,14 +383,20 @@ async function probeCapacity(safeFetch, card, offering, corpus, { steps = CAPACI
  *   offering cannot be verified: no usable reference for the artefact, or a proprietary artefact
  *   claimed outside the vendor's namespace.
  */
-async function identityOf(store, nodeId, safeFetch, pin, offering, { corpus, vendors, identitySample, on409, identityRetryMs }) {
+async function identityOf(store, nodeId, safeFetch, pin, offering, { corpus, vendors, identitySample, on409, identityRetry, endpoint }) {
   const artifact = offering.model?.artifact;
   const claim = vendorClaim(artifact, nodeId, vendors);
   if (!claim.ok) return { ok: false, unverified: true, reason: `${artifact} is not this node's to claim (vendor namespace)` };
   // References captured with public prompts prove nothing: a node could have recognised them.
   const refs = (await store.getFingerprints(artifact)).filter((r) => corpus.usableReference(r.prompt));
   if (!refs.length) return { ok: false, unverified: true, reason: NO_REFERENCE };
-  return probeIdentity(safeFetch, pin, offering, sample(refs, identitySample), on409, identityRetryMs);
+  const asked = sample(refs, identitySample);
+  if (endpoint.down) {
+    // An earlier offering found the endpoint unreachable and nothing has answered since: not asked.
+    return { ok: false, matches: 0, total: asked.length, failed: asked.length, answered: 0, unreachable: true,
+      failure: 'not asked: the endpoint was unreachable for an earlier offering in this run' };
+  }
+  return probeIdentity(safeFetch, pin, offering, asked, on409, identityRetry, endpoint);
 }
 
 /**
@@ -420,7 +447,7 @@ async function endpointFailedOf(store, nodeId, verdict, before) {
  */
 export async function runStageB(store, nodeId, card, {
   safeFetch, capacity = {}, corpus = DEV_CORPUS, vendors = vendorTable(), signed = true, identitySample = IDENTITY_SAMPLE,
-  revisionMoved = null, maxExcused409 = MAX_EXCUSED_409, identityRetryMs = IDENTITY_RETRY_MS,
+  revisionMoved = null, maxExcused409 = MAX_EXCUSED_409, identityRetry = IDENTITY_RETRY,
 } = {}) {
   // The card the run pins: the one held, until a refusal beyond the bound re-pins the fetched one.
   const pin = { card };
@@ -438,12 +465,17 @@ export async function runStageB(store, nodeId, card, {
   const failedRunsBefore = await store.countProbes(nodeId, STAGE_B_FAILED, (await store.getSchedule(nodeId, 'B'))?.last_at ?? '');
   // The offering as the pinned card lists it now (a re-pin replaces the card mid-run).
   const pinned = (o) => pin.card.offerings.find((p) => p.offering_id === o.offering_id) ?? o;
+  // Shared by the run's offerings (one endpoint): set when an ask found it unreachable, cleared by any answer.
+  const endpoint = { down: false };
+
+  // First every offering's identity prompts, then the heavier probes: the run's own load (context
+  // probes, capacity ramps) must not rate-limit a later offering's identity asks.
   for (const listed of card.offerings) {
     if (!testable(listed)) continue;
-    let offering = pinned(listed);
+    const offering = pinned(listed);
     const verdict = { offering_id: offering.offering_id, artifact: offering.model?.artifact ?? null, identity: null, context: null, capacity: null };
 
-    verdict.identity = await identityOf(store, nodeId, safeFetch, pin, offering, { corpus, vendors, identitySample, on409, identityRetryMs });
+    verdict.identity = await identityOf(store, nodeId, safeFetch, pin, offering, { corpus, vendors, identitySample, on409, identityRetry, endpoint });
     if (verdict.identity.stale) {
       // The card's revision really moved (an excused 409, recorded). Abort without judging: the caller retries.
       return { ok: false, identityFailed: false, stale: true, verdicts: [...verdicts, verdict], untested };
@@ -459,7 +491,18 @@ export async function runStageB(store, nodeId, card, {
       // Beyond the bound, and the claimed model changed: not passed, and nothing more is sent.
       return { ok: false, identityFailed: false, reason: `${offering.offering_id}: ${verdict.identity.reason}`, verdicts: [...verdicts, verdict], untested };
     }
-    offering = pinned(offering);
+    verdicts.push(verdict);
+  }
+
+  for (const verdict of verdicts) {
+    let offering = pinned({ offering_id: verdict.offering_id });
+    if (endpoint.down) {
+      // The endpoint was unreachable when last asked: nothing more is sent (a context probe can wait
+      // up to an hour on a large window), and the run ends with what it has.
+      verdict.skipped = 'endpoint unreachable';
+      await endpointFailedOf(store, nodeId, verdict, failedRunsBefore);
+      continue;
+    }
 
     verdict.context = await probeContext(safeFetch, pin.card, offering, corpus);
     await store.recordProbe(nodeId, offering.offering_id, 'B', 'context', verdict.context.ok,
@@ -474,8 +517,8 @@ export async function runStageB(store, nodeId, card, {
       // A failed ramp on a card that has since moved (the model dropped or changed during the run)
       // is not judged, by the same rule and bound as a 409.
       const what = await on409(offering, 'capacity failure');
-      if (what.kind === 'stale') return { ok: false, identityFailed: false, stale: true, verdicts: [...verdicts, verdict], untested };
-      if (what.kind === 'moved') return { ok: false, identityFailed: false, reason: `${offering.offering_id}: ${what.reason}`, verdicts: [...verdicts, verdict], untested };
+      if (what.kind === 'stale') return { ok: false, identityFailed: false, stale: true, verdicts, untested };
+      if (what.kind === 'moved') return { ok: false, identityFailed: false, reason: `${offering.offering_id}: ${what.reason}`, verdicts, untested };
       // Beyond the bound, same model: the ramp once more with the fetched card pinned, and that one counts.
       if (what.kind === 'repin') { offering = what.offering; verdict.capacity = await probeCapacity(safeFetch, pin.card, offering, corpus, capacity); }
     }
@@ -486,14 +529,12 @@ export async function runStageB(store, nodeId, card, {
     }
     // Only now: whether the node answered the run's other requests decides the endpoint-failure bound.
     await endpointFailedOf(store, nodeId, verdict, failedRunsBefore);
-
-    verdicts.push(verdict);
   }
 
   const identityFailed = verdicts.some(identityMismatch);
   const unverified = verdicts.filter((v) => v.identity.unverified);
   const endpointFailed = verdicts.filter((v) => v.identity.endpointFailed);
-  const capacityFailed = verdicts.filter((v) => !v.capacity?.ok);
+  const capacityFailed = verdicts.filter((v) => !v.skipped && !v.capacity?.ok);
   const reasons = [
     ...unverified.map((v) => `${v.offering_id}: identity unverified (${v.identity.reason})`),
     ...endpointFailed.map((v) => `${v.offering_id}: identity not judged (${v.identity.reason})`),
