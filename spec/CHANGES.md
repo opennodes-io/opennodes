@@ -1,5 +1,25 @@
 # ONP specification changes
 
+## Draft 0.1, revision 18 — not yet released: a check request before giving up on an endpoint, a stop for exhausted quotas
+
+Two gaps in revision 17, found 29 Nov.
+
+| # | Where | Change |
+|---|---|---|
+| F1 | ONP-3 §4a.4 (Endpoint failures) | Only an answer after a failed identity ask makes the failure selective; an endpoint that answered and then went down is not. Before a registry stops sending to an endpoint it found unreachable, it SHOULD send one ordinary request that cannot be told from a blind invocation; when it is answered, the run goes on and the failures are selective. Before, a node that timed out only on identity prompts was taken for one that is down, so it was never selective and kept `community` without a judgement; and an endpoint that matched one prompt and then went down counted as selective. |
+| F2 | ONP-3 §4a.4 (Endpoint failures) | A quota that does not come back MUST NOT hold a run for long: the reference registry stops asking identity prompts once two prompts in a row have used up their `429` retries, and records the rest as not asked (never selective). Before, every prompt of every offering waited out its `429` retries, about an hour for 18 offerings and up to 3.6 hours with `Retry-After`. |
+
+Reference implementation (not yet released):
+
+- `@opennodes/registry`, `stageb.js`:
+  - The run's requests go through `answerClock`, which counts every answered chat request (a `200` with a reply text). Each failed identity ask records the count at that point (`last_failure_seq`), and `endpointFailedOf` counts a failure as selective only when an answer came after it. Identity prompts that were never asked (`not_asked`) are never selective. The rule that looked at answers anywhere in the run (`answeredOtherwise`) is removed.
+  - After the identity pass, if the endpoint was found unreachable, one ordinary request is sent (a chat prompt from the corpus, temperature 0, 64 tokens, the usual timeout). When it is answered, the context and capacity probes run as usual.
+  - `endpoint.rateLimited` is set once two prompts in a row have used up their `429` retries. After that, the run's remaining identity prompts are recorded as `not asked: rate-limited`.
+- Tests: 3 more in `endpoint-failures.test.js`:
+  - identity prompts that hang while the node answers other requests;
+  - an endpoint that goes down after one matching prompt;
+  - 18 offerings behind a quota that never comes back.
+
 ## Draft 0.1, revision 17 — 2026-11-29: endpoint failures in Stage B are retried and not judged
 
 Found 29 Nov, before the 4 December reference capture: one failed reply to an identity prompt turned an honest node's first, inconclusive mismatch into a dispute, and a timeout left a run with no verdict.
