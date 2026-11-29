@@ -34,6 +34,9 @@ export const SCHEDULE_DEFAULTS = Object.freeze({
   // The card revision really moved during Stage B (an excused 409, stageb.js): run again at a random
   // time within the hour (tick slack included). At most MAX_EXCUSED_409 in a row; the next run is judged.
   staleRetryMs: [0, 50 * 60_000],
+  // Identity prompts got no reply even after retries (5xx, 429, timeouts: stageb.js), or the run could
+  // not finish: not judged, and run again at a random time in this window.
+  stageBFailedMs: [HOUR, DAY],
 });
 
 /** States whose nodes get Stage A on schedule, and the subset that gets Stage B. */
@@ -133,6 +136,13 @@ export function makePlanner(store, options = {}) {
           last_at: iso(now), next_at: null, ok: false, revision: card?.revision ?? null,
           digest: servingDigest(card), pending_digest: null, failures: (prev.failures ?? 0) + 1,
         });
+        return;
+      }
+      if (result.endpointFailed || result.error) {
+        // Not judged: identity prompts got no reply even after retries, or the run could not finish
+        // (stageb.js endpointFailedOf). last_at stays, so the bound counts every such run since the
+        // last judged one; the next run comes within a day; the timer and any hold stay as they were.
+        await store.setSchedule(nodeId, 'B', { ...prev, next_at: iso(now + between(o.stageBFailedMs, random)), ok: false, failures: (prev.failures ?? 0) + 1 });
         return;
       }
       if (result.stale) {

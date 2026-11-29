@@ -35,7 +35,7 @@ export const IDENTITY_MAX_TOKENS = 64;
  */
 export async function chatOnce(safeFetch, card, offering, content, maxTokens = IDENTITY_MAX_TOKENS, timeoutMs = 60_000) {
   const t0 = performance.now();
-  const { status, body } = await fetchJsonCapped(safeFetch, `${card.endpoints.openai}/chat/completions`, {
+  const { status, body, headers } = await fetchJsonCapped(safeFetch, `${card.endpoints.openai}/chat/completions`, {
     method: 'POST',
     // A reference capture from an endpoint that is not a node (no card) sends no ONP headers.
     headers: card.node ? {
@@ -55,6 +55,8 @@ export async function chatOnce(safeFetch, card, offering, content, maxTokens = I
     text: body?.choices?.[0]?.message?.content ?? null,
     usage: body?.usage ?? null,
     latencyMs: performance.now() - t0,
+    // A 429's or 503's Retry-After (seconds, or an HTTP date), for the identity retries.
+    retryAfter: headers?.get?.('retry-after') ?? null,
   };
 }
 
@@ -81,15 +83,21 @@ export async function captureFingerprints(safeFetch, card, offering, prompts = D
  * inconclusive run per artefact and capture at most, and gets no `verified` from it. Disputes at
  * once: any non-matching prompt that went unanswered on either ask (a refusal or failed reply, so
  * M4's rule that a refusal counts as a non-match keeps its force). Card revisions do not reset the
- * count; only a new capture does.
+ * count; only a new capture does. A prompt that got no reply even after the retries (an endpoint
+ * failure) is neither: a run with only such prompts failing is not judged (endpointFailedOf), and
+ * with a confirmed mismatch beside them the mismatch is judged as usual.
  * Returns {dispute: true, why} or {dispute: false, inconclusive: [{offering_id, artifact, matches, total}]}.
  */
+/** Whether a verdict's identity check failed on evidence: not unverified (nothing to compare) and not endpoint-failed. */
+const identityMismatch = (v) => Boolean(v.identity) && !v.identity.ok && !v.identity.unverified && !v.identity.endpointFailed;
+
 export async function judgeMismatch(store, nodeId, stageB) {
-  const failed = (stageB.verdicts ?? []).filter((v) => v.identity && !v.identity.ok && !v.identity.unverified);
+  const failed = (stageB.verdicts ?? []).filter(identityMismatch);
   const inconclusive = [];
   for (const v of failed) {
     const id = v.identity;
     const artifact = v.artifact;
+    if (id.failedAgain) return { dispute: true, why: IDENTITY_FAILED_AGAIN };
     if (!artifact) return { dispute: true, why: IDENTITY_MISMATCH };
     if (id.unanswered || id.moved) return { dispute: true, why: IDENTITY_MISMATCH };
     const since = await store.lastCaptureAt(artifact);
@@ -108,6 +116,35 @@ export const STAGE_B_INCONCLUSIVE = 'identity-inconclusive';
 
 /** Whether a reply's text is the reference's: the exact-output comparison of ONP-3 §4a.4. */
 export const matchesReference = (text, ref) => typeof text === 'string' && sha256(text) === ref.expected_hash;
+
+/**
+ * Asking an identity prompt again after an endpoint failure (a 5xx, a 429, a 401, 403 or 408, a 200
+ * without a reply text, a timeout, a connection error): the pauses before each retry; for a 429 the
+ * pauses are `rateLimitPausesMs` (a per-minute quota needs the last one to reach the next minute),
+ * and a Retry-After header, up to `retryAfterCapMs`, sets the pause when it is longer.
+ */
+export const IDENTITY_RETRY = Object.freeze({ pausesMs: [2_000, 8_000], rateLimitPausesMs: [5_000, 60_000], retryAfterCapMs: 120_000 });
+/** Statuses that are endpoint failures, not refusals (with every 5xx). 401/403: a lapsed or revoked probe key looks the same as a refusal. */
+const ENDPOINT_FAILURE_STATUSES = new Set([401, 403, 408, 429]);
+/** A Retry-After header in ms (seconds or an HTTP date), or null. */
+export function retryAfterMs(value, now = Date.now()) {
+  if (value == null || value === '') return null;
+  if (/^\d+$/.test(String(value).trim())) return Number(value) * 1000;
+  const at = Date.parse(value);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+}
+/**
+ * Probe record of a Stage B run that ended "endpoint failed" while the node answered other requests
+ * in it (selective). One is excused since the node's last judged run; with one already recorded, the
+ * next one's failed prompts count as unanswered, and the node is disputed (ONP-3 §4a.4).
+ */
+export const STAGE_B_FAILED = 'identity-failed';
+/** Probe record of a run that ended "endpoint failed" with nothing answered in it: the node was down. Never counts. */
+export const STAGE_B_UNREACHABLE = 'identity-unreachable';
+/** Selective endpoint-failed runs excused since the node's last judged Stage B. */
+export const MAX_FAILED_RUNS = 1;
+/** The transition reason of a dispute for identity prompts that failed again while other requests were answered. */
+export const IDENTITY_FAILED_AGAIN = 'Stage B identity prompts failed in a second run while the node answered other requests';
 
 /** 409s to identity prompts excused (the run stops unjudged and is retried) since the node's last judged Stage B. */
 export const MAX_EXCUSED_409 = 3;
@@ -164,41 +201,80 @@ const sameModelClaim = (a, b) => a.model?.artifact === b.model?.artifact
  * parallel slots can change a temperature-0 reply now and then). A 409 counts as a reply that does
  * not match unless `on409` excuses it (makeOn409).
  */
-async function probeIdentity(safeFetch, pin, offering, refs, on409) {
+async function probeIdentity(safeFetch, pin, offering, refs, on409, retry = IDENTITY_RETRY, endpoint = { down: false }) {
   let matches = 0, retried = 0, refused = 0, refusedRepinned = 0, repinned = null, stop = null;
+  let answered = 0, failure = null;
   let current = offering;
+  // One request. An endpoint failure (a 5xx, a 401, 403, 408 or 429, a 200 without a reply text, a
+  // timeout, a connection error) is {failure}; any other status is {status}, for the refusal rule below.
+  const once = async (prompt) => {
+    try {
+      const { status, text, retryAfter } = await chatOnce(safeFetch, pin.card, current, prompt);
+      if (status === 200 && typeof text === 'string') return { text };
+      if (status === 200 || status >= 500 || ENDPOINT_FAILURE_STATUSES.has(status)) {
+        return { failure: status === 200 ? '200 without a reply text' : `status ${status}`, status429: status === 429, retryAfter: retryAfterMs(retryAfter) };
+      }
+      return { status };
+    } catch (err) {
+      return { failure: /abort|timeout/i.test(String(err?.name) + String(err?.message)) ? 'timeout' : 'connection error', thrown: true };
+    }
+  };
+  const pause = (ms) => (ms > 0 ? new Promise((resolve) => setTimeout(resolve, ms)) : null);
+  // {hash} | {refused: true} | {failed: true} | {} (the run stops: `stop`).
   const ask = async (prompt, again = true) => {
-    const { status, text } = await chatOnce(safeFetch, pin.card, current, prompt);
-    if (status !== 200) {
-      // A 409, or another failure (a 404 for a model dropped since the card was fetched): only a
+    let r = await once(prompt);
+    // An endpoint failure is asked again, once per pause; once the run has found the endpoint
+    // unreachable (`endpoint.down`, shared by the run's offerings), not again until something answers.
+    for (let i = 0; r.failure && !endpoint.down && i < retry.pausesMs.length; i++) {
+      const base = (r.status429 ? retry.rateLimitPausesMs : retry.pausesMs)[i] ?? 0;
+      await pause(Math.max(base, Math.min(r.retryAfter ?? 0, retry.retryAfterCapMs)));
+      r = await once(prompt);
+    }
+    if (r.failure) { failure = r.failure; if (r.thrown) endpoint.down = true; return { failed: true }; }
+    endpoint.down = false;
+    if (r.status) {
+      // A 409, or another refusal (a 404 for a model dropped since the card was fetched): only a
       // revision that really moved excuses it; with the current revision pinned it does not match.
-      const what = await on409(current, status);
+      const what = await on409(current, r.status);
       if (what.kind === 'repin') {
         // Beyond the bound: ask again with the revision just fetched pinned; a refusal then counts.
         current = what.offering;
         repinned = what.beyond;
         if (again) return ask(prompt, false);
         refusedRepinned++;
-        return null;
+        return { refused: true };
       }
-      if (what.kind !== 'refused') stop = what;
-      else if (status === 409) refused++;
-      return null;
+      if (what.kind !== 'refused') { stop = what; return {}; }
+      if (r.status === 409) refused++;
+      return { refused: true };
     }
-    return text !== null ? sha256(text) : null;
+    answered++;
+    return { hash: sha256(r.text) };
   };
-  // Non-matching prompts that got no text on either ask (a refusal or another failure): such a
-  // mismatch is never "inconclusive" (judgeMismatch), so a refusal keeps counting against the node.
-  let unanswered = 0;
+  // Per prompt that did not match: `unanswered` when an ask was refused (such a mismatch is never
+  // "inconclusive": judgeMismatch disputes at once, so M4's rule keeps its force); else `failed` when
+  // an ask got no reply even after the retries (not judged: endpointFailedOf); else `mismatched`, a
+  // reply on both asks that is not the reference's.
+  let unanswered = 0, failed = 0, mismatched = 0;
   for (const ref of refs) {
-    let hash = await ask(ref.prompt);
-    let noText = hash === null;
-    if (hash !== ref.expected_hash && !stop) { retried++; hash = await ask(ref.prompt); noText ||= hash === null; }
-    if (hash === ref.expected_hash) matches++;
-    else if (noText && !stop) unanswered++;
+    let r = await ask(ref.prompt);
+    let refusedAny = Boolean(r.refused);
+    // A reply that does not match (or a refusal) is asked once more; a failed ask has had its retries.
+    if (!r.failed && r.hash !== ref.expected_hash && !stop) {
+      retried++;
+      r = await ask(ref.prompt);
+      refusedAny ||= Boolean(r.refused);
+    }
     if (stop) break;
+    if (r.hash === ref.expected_hash) matches++;
+    else if (refusedAny) unanswered++;
+    else if (r.failed) failed++;
+    else mismatched++;
   }
   const extra = { ...(retried ? { retried } : {}), ...(refused ? { refused } : {}), ...(unanswered ? { unanswered } : {}),
+    ...(failed ? { failed, failure } : {}), ...(mismatched ? { mismatched } : {}), answered,
+    // Nothing answered and the endpoint unreachable: the run sends this offering nothing more.
+    ...(failed && !answered && endpoint.down ? { unreachable: true } : {}),
     ...(repinned ? { repinned, refused_repinned: refusedRepinned } : {}) };
   if (stop?.kind === 'stale') return { ok: false, matches, total: refs.length, ...extra, stale: true };
   if (stop?.kind === 'moved') return { ok: false, matches, total: refs.length, ...extra, moved: true, reason: stop.reason };
@@ -247,17 +323,18 @@ async function probeContext(safeFetch, card, offering, corpus) {
     const body = Math.floor(tokens * charsPerToken) - fact.length - question.length - 40; // 40: chat template slack
     const before = Math.floor(body * 0.1);
     const prompt = corpus.haystack(before) + fact + corpus.haystack(body - before) + question;
-    let found = false, why = null, promptTokens = null;
+    let found = false, why = null, promptTokens = null, answered = false;
     try {
       // Prefill on modest hardware is slow: allow ~30 ms per claimed token on top of the base timeout.
       const { status, text, usage } = await chatOnce(safeFetch, card, offering, prompt, 64, 60_000 + tokens * 30);
+      answered = status === 200 && typeof text === 'string';   // a reply, for the endpoint-failure bound
       promptTokens = usage?.prompt_tokens ?? null;
       if (status !== 200) why = `status ${status}`;
       else if (measured && promptTokens != null && promptTokens < tokens * 0.85) why = `prompt cut to ${promptTokens} tokens`;
       else if (!needleFound(text, digits)) why = 'number not in reply';
       else found = true;
     } catch (err) { why = /abort|timeout/i.test(String(err?.message)) ? 'timeout' : String(err?.message ?? err).slice(0, 80); }
-    results.push({ fraction, tokens, found, ...(promptTokens != null ? { prompt_tokens: promptTokens } : {}), ...(why ? { why } : {}) });
+    results.push({ fraction, tokens, found, ...(answered ? { answered } : {}), ...(promptTokens != null ? { prompt_tokens: promptTokens } : {}), ...(why ? { why } : {}) });
     if (found && unbroken) cap = tokens; else unbroken = false;
   }
   const allPassed = results.every((r) => r.found);
@@ -267,7 +344,7 @@ async function probeContext(safeFetch, card, offering, corpus) {
 /** DS-ADM-04: stepped-concurrency ramp; measures TTFT p50/p95 and rough TPS. */
 async function probeCapacity(safeFetch, card, offering, corpus, { steps = CAPACITY_RAMP.steps, durationMs = CAPACITY_RAMP.durationMs } = {}) {
   const latencies = [];
-  let completed = 0, failed = 0, outputTokens = 0;
+  let completed = 0, failed = 0, outputTokens = 0, answered = 0;
   const deadline = Date.now() + durationMs;
   for (const concurrency of steps) {
     while (Date.now() < deadline) {
@@ -280,6 +357,7 @@ async function probeCapacity(safeFetch, card, offering, corpus, { steps = CAPACI
       for (const r of batch) {
         if (!r) { failed++; continue; }
         completed++;
+        if (typeof r.text === 'string') answered++;   // a reply with text, for the endpoint-failure bound
         latencies.push(r.latencyMs);
         outputTokens += r.usage?.completion_tokens ?? 0;
       }
@@ -291,7 +369,7 @@ async function probeCapacity(safeFetch, card, offering, corpus, { steps = CAPACI
   const totalSeconds = Math.max(0.001, durationMs / 1000);
   return {
     ok: completed > 0 && failed / Math.max(1, completed + failed) < 0.1,
-    completed, failed,
+    completed, failed, answered,
     ttft_ms: { p50: pct(0.5), p95: pct(0.95) },
     tps: Math.round(outputTokens / totalSeconds),
   };
@@ -305,14 +383,57 @@ async function probeCapacity(safeFetch, card, offering, corpus, { steps = CAPACI
  *   offering cannot be verified: no usable reference for the artefact, or a proprietary artefact
  *   claimed outside the vendor's namespace.
  */
-async function identityOf(store, nodeId, safeFetch, pin, offering, { corpus, vendors, identitySample, on409 }) {
+async function identityOf(store, nodeId, safeFetch, pin, offering, { corpus, vendors, identitySample, on409, identityRetry, endpoint }) {
   const artifact = offering.model?.artifact;
   const claim = vendorClaim(artifact, nodeId, vendors);
   if (!claim.ok) return { ok: false, unverified: true, reason: `${artifact} is not this node's to claim (vendor namespace)` };
   // References captured with public prompts prove nothing: a node could have recognised them.
   const refs = (await store.getFingerprints(artifact)).filter((r) => corpus.usableReference(r.prompt));
   if (!refs.length) return { ok: false, unverified: true, reason: NO_REFERENCE };
-  return probeIdentity(safeFetch, pin, offering, sample(refs, identitySample), on409);
+  const asked = sample(refs, identitySample);
+  if (endpoint.down) {
+    // An earlier offering found the endpoint unreachable and nothing has answered since: not asked.
+    return { ok: false, matches: 0, total: asked.length, failed: asked.length, answered: 0, unreachable: true,
+      failure: 'not asked: the endpoint was unreachable for an earlier offering in this run' };
+  }
+  return probeIdentity(safeFetch, pin, offering, asked, on409, identityRetry, endpoint);
+}
+
+/**
+ * Whether the node answered any non-identity request of this offering's run: a 200 with a reply text
+ * (a context probe or a capacity request). A 200 without one, such as a proxy's error page, is no answer.
+ */
+const answeredOtherwise = (verdict) => (verdict.capacity?.answered ?? 0) > 0
+  || (verdict.context?.results ?? []).some((r) => r.answered);
+
+/**
+ * An identity check whose only non-matching prompts got no reply even after the retries (no refusal,
+ * no confirmed mismatch) is not judged: the run ends "not passed: endpoint failed", is recorded, and
+ * Stage B runs again soon. The bound: when the node answered other requests in the run (selective),
+ * one such run is excused since its last judged run; the next one's failed prompts count as
+ * unanswered, and the node is disputed. A node that answered nothing was down, and that never counts.
+ * Sets `endpointFailed` (with `reason`) or `failedAgain` on the identity verdict. `before`: selective
+ * endpoint-failed runs recorded since the last judged run, counted once at the start of this run, so
+ * that two offerings failing in one run are one run.
+ */
+async function endpointFailedOf(store, nodeId, verdict, before) {
+  const id = verdict.identity;
+  if (id.ok || !id.failed || id.unanswered || id.mismatched || id.unverified || id.moved) return;
+  const selective = id.answered > 0 || answeredOtherwise(verdict);
+  const what = `${id.failed} of ${id.total} identity prompts got no reply, even after retries (last: ${id.failure})`;
+  if (selective && before >= MAX_FAILED_RUNS) {
+    id.failedAgain = true;
+    id.unanswered = id.failed;
+    await store.recordProbe(nodeId, verdict.offering_id, 'B', STAGE_B_FAILED, false,
+      `${what}, while the node answered other requests, again since its last judged run (${before} such run excused): counted as unanswered`);
+    return;
+  }
+  id.endpointFailed = true;
+  id.reason = `endpoint failed: ${what}`;
+  await store.recordProbe(nodeId, verdict.offering_id, 'B', selective ? STAGE_B_FAILED : STAGE_B_UNREACHABLE, false,
+    selective
+      ? `${what}, while the node answered other requests: not passed and not judged; Stage B runs again soon, and the next such run before a judged one counts them as unanswered`
+      : `${what}, and the node answered nothing in the run: not passed and not judged; Stage B runs again soon`);
 }
 
 /**
@@ -326,7 +447,7 @@ async function identityOf(store, nodeId, safeFetch, pin, offering, { corpus, ven
  */
 export async function runStageB(store, nodeId, card, {
   safeFetch, capacity = {}, corpus = DEV_CORPUS, vendors = vendorTable(), signed = true, identitySample = IDENTITY_SAMPLE,
-  revisionMoved = null, maxExcused409 = MAX_EXCUSED_409,
+  revisionMoved = null, maxExcused409 = MAX_EXCUSED_409, identityRetry = IDENTITY_RETRY,
 } = {}) {
   // The card the run pins: the one held, until a refusal beyond the bound re-pins the fetched one.
   const pin = { card };
@@ -340,29 +461,48 @@ export async function runStageB(store, nodeId, card, {
     return { ok: false, identityFailed: false, reason: NO_TESTED_OFFERINGS, verdicts: [], untested };
   }
   const verdicts = [];
+  // Selective endpoint-failed runs since the last judged one, counted before this run records any.
+  const failedRunsBefore = await store.countProbes(nodeId, STAGE_B_FAILED, (await store.getSchedule(nodeId, 'B'))?.last_at ?? '');
   // The offering as the pinned card lists it now (a re-pin replaces the card mid-run).
   const pinned = (o) => pin.card.offerings.find((p) => p.offering_id === o.offering_id) ?? o;
+  // Shared by the run's offerings (one endpoint): set when an ask found it unreachable, cleared by any answer.
+  const endpoint = { down: false };
+
+  // First every offering's identity prompts, then the heavier probes: the run's own load (context
+  // probes, capacity ramps) must not rate-limit a later offering's identity asks.
   for (const listed of card.offerings) {
     if (!testable(listed)) continue;
-    let offering = pinned(listed);
+    const offering = pinned(listed);
     const verdict = { offering_id: offering.offering_id, artifact: offering.model?.artifact ?? null, identity: null, context: null, capacity: null };
 
-    verdict.identity = await identityOf(store, nodeId, safeFetch, pin, offering, { corpus, vendors, identitySample, on409 });
+    verdict.identity = await identityOf(store, nodeId, safeFetch, pin, offering, { corpus, vendors, identitySample, on409, identityRetry, endpoint });
     if (verdict.identity.stale) {
       // The card's revision really moved (an excused 409, recorded). Abort without judging: the caller retries.
       return { ok: false, identityFailed: false, stale: true, verdicts: [...verdicts, verdict], untested };
     }
-    const { matches, total, refused, repinned, refused_repinned: refusedRepinned } = verdict.identity;
+    const { matches, total, refused, repinned, refused_repinned: refusedRepinned, failed, failure } = verdict.identity;
     await store.recordProbe(nodeId, offering.offering_id, 'B', 'identity', verdict.identity.ok,
       verdict.identity.unverified ? `identity unverified: ${verdict.identity.reason}`
         : verdict.identity.moved ? `not judged: ${verdict.identity.reason}`
           : `${matches}/${total} reference matches${refused ? `; ${refused} replies refused with 409, the current card revision pinned` : ''}`
+            + (failed ? `; ${failed} prompts got no reply, even after retries (last: ${failure})` : '')
             + (repinned ? `; ${repinned}${refusedRepinned ? `, then ${refusedRepinned} refusals with it pinned, counted as replies that do not match` : ''}` : ''));
     if (verdict.identity.moved) {
       // Beyond the bound, and the claimed model changed: not passed, and nothing more is sent.
       return { ok: false, identityFailed: false, reason: `${offering.offering_id}: ${verdict.identity.reason}`, verdicts: [...verdicts, verdict], untested };
     }
-    offering = pinned(offering);
+    verdicts.push(verdict);
+  }
+
+  for (const verdict of verdicts) {
+    let offering = pinned({ offering_id: verdict.offering_id });
+    if (endpoint.down) {
+      // The endpoint was unreachable when last asked: nothing more is sent (a context probe can wait
+      // up to an hour on a large window), and the run ends with what it has.
+      verdict.skipped = 'endpoint unreachable';
+      await endpointFailedOf(store, nodeId, verdict, failedRunsBefore);
+      continue;
+    }
 
     verdict.context = await probeContext(safeFetch, pin.card, offering, corpus);
     await store.recordProbe(nodeId, offering.offering_id, 'B', 'context', verdict.context.ok,
@@ -377,8 +517,8 @@ export async function runStageB(store, nodeId, card, {
       // A failed ramp on a card that has since moved (the model dropped or changed during the run)
       // is not judged, by the same rule and bound as a 409.
       const what = await on409(offering, 'capacity failure');
-      if (what.kind === 'stale') return { ok: false, identityFailed: false, stale: true, verdicts: [...verdicts, verdict], untested };
-      if (what.kind === 'moved') return { ok: false, identityFailed: false, reason: `${offering.offering_id}: ${what.reason}`, verdicts: [...verdicts, verdict], untested };
+      if (what.kind === 'stale') return { ok: false, identityFailed: false, stale: true, verdicts, untested };
+      if (what.kind === 'moved') return { ok: false, identityFailed: false, reason: `${offering.offering_id}: ${what.reason}`, verdicts, untested };
       // Beyond the bound, same model: the ramp once more with the fetched card pinned, and that one counts.
       if (what.kind === 'repin') { offering = what.offering; verdict.capacity = await probeCapacity(safeFetch, pin.card, offering, corpus, capacity); }
     }
@@ -387,17 +527,21 @@ export async function runStageB(store, nodeId, card, {
       await store.setObservation(nodeId, offering.offering_id, 'ttft_ms', verdict.capacity.ttft_ms);
       await store.setObservation(nodeId, offering.offering_id, 'tps', verdict.capacity.tps);
     }
-
-    verdicts.push(verdict);
+    // Only now: whether the node answered the run's other requests decides the endpoint-failure bound.
+    await endpointFailedOf(store, nodeId, verdict, failedRunsBefore);
   }
 
-  const identityFailed = verdicts.some((v) => !v.identity.ok && !v.identity.unverified);
+  const identityFailed = verdicts.some(identityMismatch);
   const unverified = verdicts.filter((v) => v.identity.unverified);
-  const capacityFailed = verdicts.filter((v) => !v.capacity?.ok);
+  const endpointFailed = verdicts.filter((v) => v.identity.endpointFailed);
+  const capacityFailed = verdicts.filter((v) => !v.skipped && !v.capacity?.ok);
   const reasons = [
     ...unverified.map((v) => `${v.offering_id}: identity unverified (${v.identity.reason})`),
+    ...endpointFailed.map((v) => `${v.offering_id}: identity not judged (${v.identity.reason})`),
     ...capacityFailed.map((v) => `${v.offering_id}: capacity ramp failed`),
   ];
   const ok = !identityFailed && reasons.length === 0;
-  return { ok, identityFailed, ...(ok || identityFailed ? {} : { reason: reasons.join('; ') }), verdicts, untested };
+  // `endpointFailed`: not judged (the scheduler retries soon and keeps the last judged run's time).
+  return { ok, identityFailed, ...(!identityFailed && endpointFailed.length ? { endpointFailed: true } : {}),
+    ...(ok || identityFailed ? {} : { reason: reasons.join('; ') }), verdicts, untested };
 }

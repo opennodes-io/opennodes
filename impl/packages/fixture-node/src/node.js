@@ -151,6 +151,15 @@ export async function startFixtureNode({
       const { messages: _messages, ...params } = body;
       const call = { at: new Date().toISOString(), prompt, pinned: pinned ?? null, params, keys: Object.keys(body), status: 200 };
       state.calls.push(call);
+      // An endpoint failure (fail()): an error status, a 200 that is not JSON, or a dropped connection.
+      const failing = state.failing;
+      if (failing && failing.n > 0 && (!failing.when || failing.when(prompt))) {
+        failing.n--;
+        call.status = failing.mode === 'drop' ? 'dropped' : failing.mode === 'garbage' ? 200 : failing.status;
+        if (failing.mode === 'drop') return req.socket.destroy();
+        if (failing.mode === 'garbage') { res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<html><body>502 Bad Gateway</body></html>'); }
+        return problem(res, failing.status, 'unavailable', 'fixture endpoint failure');
+      }
       const conflict = () => {
         call.status = 409;
         return problem(res, 409, 'price_changed', `pinned ${pinned}, current ${state.card.revision}`);
@@ -293,6 +302,11 @@ export async function startFixtureNode({
     refuseRepeats: (on = true, { newRevision = false } = {}) => { state.refuseRepeats = on ? { newRevision } : null; },
     /** The next `n` replies come out differently, as batching sometimes does to a temperature-0 reply. */
     perturb: (n = 1) => { state.perturb = n; },
+    /**
+     * Fail the next `n` chat requests (Infinity: all) whose prompt passes `when` (default: any):
+     * `mode` 'status' answers `status` (503 by default), 'garbage' a 200 HTML page, 'drop' closes the connection.
+     */
+    fail: (n = 1, { status = 503, mode = 'status', when = null } = {}) => { state.failing = { n, status, mode, when }; },
     /** Every chat request received, refused ones included: {at, prompt, pinned, params (body without messages), keys, status}. */
     get calls() { return state.calls; },
     close: () => closeApp(app),

@@ -49,6 +49,7 @@ export async function startRegistry({
   allowPrivateTargets = false,          // SSRF guard off only for dev/e2e
   dnsResolveTxt = resolveTxt,           // injectable for tests
   stageBCapacity = {},                  // e.g. { durationMs, steps } — shortened in tests
+  stageBIdentityRetry = null,           // {pausesMs, rateLimitPausesMs, retryAfterCapMs} for identity prompts after an endpoint failure (default stageb.js IDENTITY_RETRY)
   stageC = null,                        // { livenessIntervalMs, blindIntervalMs, failThreshold } to enable
   reimport = null,                      // { intervalMs, sources } to keep imported catalogs fresh
   adminToken = null,                    // bearer for admin routes; without it, loopback-only
@@ -317,9 +318,20 @@ export async function startRegistry({
         const now = await store.latestRevision(nodeId);
         return now && now.revision !== card.revision ? now.revision : null;
       };
-      const stageB = await runStageB(store, nodeId, card, {
-        safeFetch: await authFetch(nodeId, card), capacity: stageBCapacity, corpus, vendors: await vendors(), signed: Boolean(revision?.sig_ok), revisionMoved,
-      });
+      let stageB;
+      try {
+        stageB = await runStageB(store, nodeId, card, {
+          safeFetch: await authFetch(nodeId, card), capacity: stageBCapacity, corpus, vendors: await vendors(), signed: Boolean(revision?.sig_ok), revisionMoved,
+          ...(stageBIdentityRetry ? { identityRetry: stageBIdentityRetry } : {}),
+        });
+      } catch (err) {
+        // The run could not finish: recorded, not judged (the tier stays), and run again within a day.
+        const reason = `Stage B could not finish: ${String(err?.message ?? err).slice(0, 200)}`;
+        await store.recordProbe(nodeId, null, 'B', 'error', false, reason);
+        const result = { ok: false, identityFailed: false, error: true, reason, verdicts: [], untested: [] };
+        await planner.afterStageB(nodeId, card, result);
+        return result;
+      }
       const node = await store.getNode(nodeId);
       let result = stageB;
       if (!stageB.stale && LISTED.includes(node.state)) {
