@@ -216,14 +216,14 @@ test('401, 403 and 408 are endpoint failures, not refusals: a lapsed probe key i
 });
 
 /** A node with two chat offerings of one artefact behind a fake endpoint; `reply(prompt)` returns a Response or throws. */
-async function fakeNode(reply) {
+async function fakeNode(reply, count = 2) {
   const store = await createStore(':memory:');
   const nodeId = 'org.example.multi';
   const artifact = 'ollama:example:7b';
   const sha = (s) => createHash('sha256').update(s).digest('hex');
   await store.addFingerprints(artifact, CORPUS.identity.slice(0, 8).map((prompt) => ({ prompt, expected_hash: sha(`ref: ${prompt}`) })));
   const offering = (id) => ({ offering_id: id, model: { artifact }, binding: { profile: 'onp.openai.chat/v1', model_id: 'example' }, serving: { context_window: 2048 } });
-  const card = { onp: '0.1', revision: 'r1', node: { id: nodeId }, endpoints: { openai: 'http://node.invalid/v1' }, offerings: [offering('a'), offering('b')] };
+  const card = { onp: '0.1', revision: 'r1', node: { id: nodeId }, endpoints: { openai: 'http://node.invalid/v1' }, offerings: Array.from({ length: count }, (_, i) => offering(String.fromCharCode(97 + i))) };
   const calls = [];
   const safeFetch = async (url, opts) => {
     const prompt = JSON.parse(opts.body).messages[0].content;
@@ -264,15 +264,53 @@ test('a 429 is asked again after its Retry-After', async () => {
   assert.notEqual(calls[2], calls[0], 'answered on that retry: the next prompt follows');
 });
 
-test('a refused connection ends the run in a few asks: no context or capacity probes, the second offering not asked', async () => {
+test('a refused connection ends the run in a few asks: the check request fails too, no context or capacity probes, the second offering not asked', async () => {
   const { run, calls, store } = await fakeNode(() => { throw new TypeError('fetch failed: connect ECONNREFUSED'); });
   const t0 = Date.now();
   const r = await run();
   assert.ok(Date.now() - t0 < 5_000);
-  assert.equal(calls.length, 5, 'the first prompt and its 2 retries, then one ask each for the other two prompts');
-  assert.ok(calls.every(isIdentity));
+  assert.equal(calls.length, 6, 'the first prompt and its 2 retries, one ask each for the other two prompts, then one ordinary request');
+  assert.ok(calls.slice(0, 5).every(isIdentity) && !isIdentity(calls[5]), 'the last one is an ordinary prompt');
   assert.deepEqual(r.verdicts.map((v) => [v.identity.unreachable, v.skipped]), [[true, 'endpoint unreachable'], [true, 'endpoint unreachable']]);
   assert.equal(r.endpointFailed, true);
   assert.equal(r.identityFailed, false);
   assert.equal(await store.countProbes('org.example.multi', STAGE_B_FAILED, ''), 0, 'down is not selective');
+});
+
+const hang = () => { const e = new Error('The operation was aborted due to timeout'); e.name = 'TimeoutError'; throw e; };
+
+test('identity prompts that hang while ordinary prompts are answered: selective, excused once, disputed on the second run', async () => {
+  const { run, store } = await fakeNode((prompt) => (isIdentity(prompt) ? hang() : answer(prompt)));
+  const first = await run();
+  assert.equal(first.identityFailed, false);
+  assert.equal(first.endpointFailed, true);
+  assert.ok(first.verdicts.every((v) => !v.skipped), 'the check request was answered: the run goes on');
+  assert.equal(await store.countProbes('org.example.multi', STAGE_B_FAILED, ''), 1, 'selective (offering b was not asked and does not count)');
+  const second = await run();
+  assert.equal(second.identityFailed, true);
+  assert.ok(second.verdicts[0].identity.failedAgain);
+});
+
+test('an endpoint that dies after one matching prompt, and the check request fails: unreachable, never counted', async () => {
+  let n = 0;
+  const { run, store } = await fakeNode((prompt) => (++n === 1 ? answer(prompt) : hang()));
+  for (let i = 0; i < 2; i++) {
+    const r = await run();
+    assert.equal(r.identityFailed, false, `run ${i + 1}: not disputed`);
+    assert.equal(r.endpointFailed, true);
+    n = 0;
+  }
+  assert.equal(await store.countProbes('org.example.multi', STAGE_B_FAILED, ''), 0);
+});
+
+test('a quota that never recovers: 18 offerings end after two prompts\' retries, not hours later', async () => {
+  const { run, calls, store } = await fakeNode(() => new Response('{"error":"quota"}', { status: 429, headers: { 'retry-after': '1' } }), 18);
+  const t0 = Date.now();
+  const r = await run();
+  assert.ok(Date.now() - t0 < 15_000, `${Date.now() - t0} ms`);
+  assert.equal(calls.filter(isIdentity).length, 6, 'two prompts, each asked three times; the rest not asked');
+  assert.match(r.verdicts[1].identity.failure, /^not asked: rate-limited/);
+  assert.equal(r.endpointFailed, true);
+  assert.equal(r.identityFailed, false);
+  assert.equal(await store.countProbes('org.example.multi', STAGE_B_FAILED, ''), 0, 'nothing answered: not selective');
 });
