@@ -1,5 +1,19 @@
 # ONP specification changes
 
+## Reference implementation, 2026-12-09: Canada seed refresh (no protocol change)
+
+No normative text changes; Draft 0.1 stays at revision 18. Released as registry 0.1.62; core, cli, ollama-router and onp-node are unchanged.
+
+- `@opennodes/registry` 0.1.62, location seeds re-checked 2026-12-09 against the providers' own pages and releases (Canada: 36 sites from 25 providers, was 28 from 22):
+  - Hyperscalers: AWS Bedrock Montréal drops Claude 3 Haiku (end of life in ca-central-1 on 27 Nov 2026) and marks the Llama 3 and Mistral 7B / Mixtral legacy models (end of life 30 Mar 2027); its note describes the `ca.` cross-region profile (Nova Lite, Claude Haiku 5.5, Claude Sonnet 5.5), which stays inside Canada but not inside one region, so those models are not listed per site. Vertex AI adds Gemini 3.8 Flash, moves to Google's new docs URL and notes that Gemini's regional processing outside the US and EU needs Single Zone Provisioned Throughput. Azure OpenAI's two Canadian sites become `documented` (Microsoft's region tables match model by model). Oracle, DigitalOcean, Fireworks and Snowflake: dates, URLs and notes.
+  - Canadian providers: Bell's Merritt site split into phase 1 (live) and the Cohere expansion (planned), Bell Sherwood SK added (planned); TELUS Vancouver split into two planned sites, sourced to TELUS's release; notes for Cohere, OVHcloud and QScale. New entries, all `claimed`: SPUR (Waterloo), Augure (its Canada-only models) and SecuAI (on OVHcloud Québec).
+  - World seed: Groq's CA-2 (Vaudreuil-Dorion) and CA-3 (Calgary) sites, `claimed`.
+- Tests: `impl/test/locations.test.js` follows the data (Vancouver sites, TELUS count, Bedrock models, Azure now documented).
+
+### Release order
+
+npm registry 0.1.62 (tag push); the registry deploy; re-pin the install lines. The /ca page (site PR) merges after the deploy, so its map and summary read the refreshed data.
+
 ## Draft 0.1, revision 18 — 2026-11-29: a check request before giving up on an endpoint, a stop for exhausted quotas
 
 Two gaps in revision 17, found 29 Nov.

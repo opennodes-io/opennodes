@@ -1,7 +1,7 @@
 {
   "seed": "ca",
   "title": "Where AI models run in Canada",
-  "checked": "2026-11-02",
+  "checked": "2026-12-09",
   "note": "Curated by the OpenNodes project from public sources (ONP-2 §3a). documented = the provider's own dated page; claimed = provider statements or news reports. Corrections by pull request.",
   "providers": [
     {
@@ -9,17 +9,16 @@
       "name": "Amazon Bedrock (Canadian regions)",
       "residency_of": "world:aws-bedrock",
       "operator": { "name": "Amazon Web Services", "country": "US", "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/models-region-compatibility.html" },
-      "note": "In-region processing only. Newer models (recent Claude, GPT, Grok, Nova, Kimi) reach the Canadian regions only through Geo or Global cross-region routing and are not listed.",
+      "note": "In-region processing only. Claude 3 Haiku reached end of life in ca-central-1 on 27 Nov 2026. Newer models reach the Canadian regions through cross-region inference: Nova Lite, Claude Haiku 5.5 and Claude Sonnet 5.5 have a \"ca.\" profile that routes only between Montréal and Calgary (processed in Canada, region not fixed); every other Geo or Global profile from Canada can route to the US. None of these is listed per site.",
       "sites": [
-        { "id": "mtl", "region": "CA-QC", "site": "Montréal (ca-central-1)", "status": "live", "basis": "documented", "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/models-region-compatibility.html", "checked": "2026-11-02", "geo": { "lat": 45.5019, "lon": -73.5674, "precision": "city" } },
-        { "id": "yyc", "region": "CA-AB", "site": "Calgary (ca-west-1)", "status": "live", "basis": "documented", "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/models-region-compatibility.html", "checked": "2026-11-02", "note": "No model is processed in-region here", "geo": { "lat": 51.0447, "lon": -114.0719, "precision": "city" } }
+        { "id": "mtl", "region": "CA-QC", "site": "Montréal (ca-central-1)", "status": "live", "basis": "documented", "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/models-region-compatibility.html", "checked": "2026-12-09", "geo": { "lat": 45.5019, "lon": -73.5674, "precision": "city" } },
+        { "id": "yyc", "region": "CA-AB", "site": "Calgary (ca-west-1)", "status": "live", "basis": "documented", "source": "https://docs.aws.amazon.com/bedrock/latest/userguide/models-region-compatibility.html", "checked": "2026-12-09", "note": "No model is processed in-region here", "geo": { "lat": 51.0447, "lon": -114.0719, "precision": "city" } }
       ],
       "models": [
-        { "name": "Claude 3 Haiku", "family": "anthropic", "lineage_origins": ["US"], "sites": ["mtl"] },
-        { "name": "Llama 3 8B Instruct", "family": "meta", "lineage_origins": ["US"], "sites": ["mtl"] },
-        { "name": "Llama 3 70B Instruct", "family": "meta", "lineage_origins": ["US"], "sites": ["mtl"] },
-        { "name": "Mistral 7B Instruct", "family": "mistral", "lineage_origins": ["FR"], "sites": ["mtl"] },
-        { "name": "Mixtral 8x7B Instruct", "family": "mistral", "lineage_origins": ["FR"], "sites": ["mtl"] },
+        { "name": "Llama 3 8B Instruct", "family": "meta", "lineage_origins": ["US"], "sites": ["mtl"], "note": "Legacy; end of life 30 Mar 2027" },
+        { "name": "Llama 3 70B Instruct", "family": "meta", "lineage_origins": ["US"], "sites": ["mtl"], "note": "Legacy; end of life 30 Mar 2027" },
+        { "name": "Mistral 7B Instruct", "family": "mistral", "lineage_origins": ["FR"], "sites": ["mtl"], "note": "Legacy; end of life 30 Mar 2027" },
+        { "name": "Mixtral 8x7B Instruct", "family": "mistral", "lineage_origins": ["FR"], "sites": ["mtl"], "note": "Legacy; end of life 30 Mar 2027" },
         { "name": "Mistral Large", "family": "mistral", "lineage_origins": ["FR"], "sites": ["mtl"] },
         { "name": "Cohere Embed English v3", "family": "cohere", "modality": "embedding", "lineage_origins": ["CA"], "sites": ["mtl"] },
         { "name": "Cohere Embed Multilingual v3", "family": "cohere", "modality": "embedding", "lineage_origins": ["CA"], "sites": ["mtl"] },
@@ -33,28 +32,29 @@
       "id": "google-vertex",
       "name": "Google Vertex AI (Montréal)",
       "residency_of": "world:google-vertex",
-      "operator": { "name": "Google Cloud", "country": "US", "url": "https://cloud.google.com/vertex-ai/generative-ai/docs/learn/data-residency" },
-      "note": "Only Google models are processed in Canada; partner and open models on Vertex AI are not. Toronto (northamerica-northeast2) is not listed for generative AI.",
+      "operator": { "name": "Google Cloud", "country": "US", "url": "https://docs.cloud.google.com/gemini/platform/resources/data-residency" },
+      "note": "Only Google models are processed in Canada; partner and open models on Vertex AI are not. For Gemini models, regional processing outside the US and EU requires Single Zone Provisioned Throughput: pay-as-you-go calls are not documented as processed in Canada. The embedding models follow the residency table directly. Toronto (northamerica-northeast2) is not listed for generative AI. Page last updated 2026-12-09.",
       "sites": [
-        { "id": "mtl", "region": "CA-QC", "site": "Montréal (northamerica-northeast1)", "status": "live", "basis": "documented", "source": "https://cloud.google.com/vertex-ai/generative-ai/docs/learn/data-residency", "checked": "2026-11-02", "geo": { "lat": 45.5019, "lon": -73.5674, "precision": "city" } }
+        { "id": "mtl", "region": "CA-QC", "site": "Montréal (northamerica-northeast1)", "status": "live", "basis": "documented", "source": "https://docs.cloud.google.com/gemini/platform/resources/data-residency", "checked": "2026-12-09", "geo": { "lat": 45.5019, "lon": -73.5674, "precision": "city" } }
       ],
       "models": [
+        { "name": "Gemini 3.8 Flash", "family": "google", "modality": "multimodal", "lineage_origins": ["US"] },
         { "name": "Gemini 3.5 Flash", "family": "google", "modality": "multimodal", "lineage_origins": ["US"] },
         { "name": "Gemini 2.5 Flash", "family": "google", "modality": "multimodal", "lineage_origins": ["US"] },
         { "name": "Gemini 2.5 Pro", "family": "google", "modality": "multimodal", "lineage_origins": ["US"] },
-        { "name": "text-embedding-004", "family": "google", "modality": "embedding", "lineage_origins": ["US"] },
-        { "name": "text-multilingual-embedding-002", "family": "google", "modality": "embedding", "lineage_origins": ["US"] }
+        { "name": "text-embedding-004", "family": "google", "modality": "embedding", "lineage_origins": ["US"], "note": "Retires 1 Apr 2027" },
+        { "name": "text-multilingual-embedding-002", "family": "google", "modality": "embedding", "lineage_origins": ["US"], "note": "Retires 1 Apr 2027" }
       ]
     },
     {
       "id": "azure-openai",
       "name": "Azure OpenAI in Foundry (Canadian regions)",
       "residency_of": "world:azure-openai",
-      "operator": { "name": "Microsoft", "country": "US", "url": "https://learn.microsoft.com/en-us/azure/ai-foundry/openai/concepts/models" },
-      "note": "OpenAI models only; no Canada data zone. Standard deployments in Canada East; the rest is provisioned (reserved) capacity. Region tables not re-checked on Microsoft's page, so claimed.",
+      "operator": { "name": "Microsoft", "country": "US", "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability" },
+      "note": "OpenAI models only; Standard and Regional Provisioned deployments, whose prompts are processed within the chosen Azure geography. No Canada data zone; Global and Data Zone deployments are not listed. Region tables read 2026-12-09 (page metadata 2026-10-19).",
       "sites": [
-        { "id": "yqb", "region": "CA-QC", "site": "Québec City (Canada East)", "status": "live", "basis": "claimed", "source": "https://learn.microsoft.com/en-us/azure/ai-foundry/openai/concepts/models", "checked": "2026-11-02", "geo": { "lat": 46.8139, "lon": -71.208, "precision": "city" } },
-        { "id": "yyz", "region": "CA-ON", "site": "Toronto (Canada Central)", "status": "live", "basis": "claimed", "source": "https://learn.microsoft.com/en-us/azure/ai-foundry/openai/concepts/models", "checked": "2026-11-02", "geo": { "lat": 43.6532, "lon": -79.3832, "precision": "city" } }
+        { "id": "yqb", "region": "CA-QC", "site": "Québec City (Canada East)", "status": "live", "basis": "documented", "source": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability", "checked": "2026-12-09", "geo": { "lat": 46.8139, "lon": -71.208, "precision": "city" } },
+        { "id": "yyz", "region": "CA-ON", "site": "Toronto (Canada Central)", "status": "live", "basis": "documented", "source": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability", "checked": "2026-12-09", "geo": { "lat": 43.6532, "lon": -79.3832, "precision": "city" } }
       ],
       "models": [
         { "name": "gpt-4o", "family": "openai", "modality": "multimodal", "lineage_origins": ["US"], "sites": ["yqb", "yyz"] },
@@ -76,10 +76,10 @@
       "name": "Cohere",
       "residency_of": "world:cohere",
       "operator": { "name": "Cohere", "country": "CA", "url": "https://docs.cohere.com/docs/models" },
-      "note": "Cohere's hosted API runs in the US (Trust Center: no servers outside the US). Canadian serving needs Model Vault Canada, a partner such as Bell, or self-hosted weights.",
+      "note": "Cohere's hosted API runs in the US (Trust Center: no servers outside the US; re-checked 2026-12-09). Canadian serving needs Model Vault Canada, a partner such as Bell AI Fabric (C$309M GPU cloud partnership, Cohere blog 30 Oct 2026), or self-hosted weights. On 29 Oct 2026 the Prime Minister announced up to $1.6B of federal investment, with Cohere keeping its incorporation and headquarters in Canada and putting at least $1.7B into Canadian compute by 2030.",
       "sites": [
-        { "id": "us-central", "region": "US", "site": "Google Cloud US-Central (hosted API)", "status": "live", "basis": "documented", "source": "https://trustcenter.cohere.com", "checked": "2026-11-02", "geo": { "lat": 41.2619, "lon": -95.8608, "precision": "region" } },
-        { "id": "vault-ca", "region": "CA", "site": "Model Vault, Canadian region (not named)", "status": "live", "basis": "claimed", "note": "Secondary source, Sep 2026; models served there not published" }
+        { "id": "us-central", "region": "US", "site": "Google Cloud US-Central (hosted API)", "status": "live", "basis": "documented", "source": "https://trustcenter.cohere.com", "checked": "2026-12-09", "geo": { "lat": 41.2619, "lon": -95.8608, "precision": "region" } },
+        { "id": "vault-ca", "region": "CA", "site": "Model Vault, Canadian region (not named)", "status": "live", "basis": "claimed", "note": "Secondary source (Sep 2026); Cohere's own Model Vault pages name no regions; models served there not published", "checked": "2026-12-09" }
       ],
       "models": [
         { "name": "Command A+", "family": "cohere", "modality": "multimodal", "artifact": "hf:CohereLabs/command-a-plus-05-2026", "lineage_origins": ["CA"], "sites": ["us-central"] },
@@ -103,7 +103,7 @@
       "operator": { "name": "Denvr Dataworks", "country": "CA", "url": "https://www.denvr.com/ai-inference" },
       "note": "Dedicated endpoints in Canadian and US data centres; the customer chooses the site, so each listing covers both countries.",
       "sites": [
-        { "id": "ca", "region": "CA", "site": "Canadian data centres (not named)", "status": "live", "basis": "documented", "source": "https://www.denvr.com/ai-inference", "checked": "2026-11-02" },
+        { "id": "ca", "region": "CA", "site": "Canadian data centres (not named)", "status": "live", "basis": "documented", "source": "https://www.denvr.com/ai-inference", "checked": "2026-12-09" },
         { "id": "us", "region": "US", "site": "US data centres (not named)", "status": "live", "basis": "documented", "source": "https://www.denvr.com/ai-inference", "checked": "2026-11-02" }
       ],
       "models": [
@@ -121,7 +121,7 @@
       "operator": { "name": "Cerebras Systems", "country": "US", "url": "https://inference-docs.cerebras.ai/models/overview" },
       "note": "Which site serves which model is not stated, so each listing covers both countries.",
       "sites": [
-        { "id": "yul", "region": "CA-QC", "site": "Saint-Jérôme (MTL-3)", "status": "live", "basis": "claimed", "facility_operator": "Enovum / WhiteFiber", "note": "Operating since Oct 2025 (secondary sources)", "geo": { "lat": 45.7804, "lon": -74.0036, "precision": "city" } },
+        { "id": "yul", "region": "CA-QC", "site": "Saint-Jérôme (MTL-3)", "status": "live", "basis": "claimed", "facility_operator": "Enovum / WhiteFiber", "note": "Operating since Oct 2025 (secondary sources)", "geo": { "lat": 45.7804, "lon": -74.0036, "precision": "city" }, "checked": "2026-12-09" },
         { "id": "us", "region": "US", "site": "US data centres", "status": "live", "basis": "claimed" }
       ],
       "models": [
@@ -138,12 +138,13 @@
       ],
       "operator": { "name": "TELUS", "country": "CA", "url": "https://www.telus.com/business/medium-large/sovereign-ai-factory" },
       "sites": [
-        { "id": "rimouski", "region": "CA-QC", "site": "Rimouski", "status": "live", "basis": "claimed", "source": "https://www.rcrwireless.com/20260512/carriers/telus-ai-data-centers", "checked": "2026-11-02", "note": "Live since Sep 2025; reported sold out (news report)", "geo": { "lat": 48.4489, "lon": -68.523, "precision": "city" } },
-        { "id": "kamloops", "region": "CA-BC", "site": "Kamloops", "status": "planned", "basis": "claimed", "source": "https://www.rcrwireless.com/20260512/carriers/telus-ai-data-centers", "checked": "2026-11-02", "note": "Expected later in 2026", "geo": { "lat": 50.6745, "lon": -120.3273, "precision": "city" } },
-        { "id": "vancouver", "region": "CA-BC", "site": "Vancouver", "status": "planned", "basis": "claimed", "source": "https://www.rcrwireless.com/20260512/carriers/telus-ai-data-centers", "checked": "2026-11-02", "note": "Expected end of 2026", "geo": { "lat": 49.2827, "lon": -123.1207, "precision": "city" } }
+        { "id": "rimouski", "region": "CA-QC", "site": "Rimouski", "status": "live", "basis": "claimed", "source": "https://www.newswire.ca/news-releases/telus-and-government-of-canada-advance-work-to-scale-canada-s-sovereign-ai-infrastructure-854223505.html", "checked": "2026-12-09", "note": "Live since Sep 2025 and \"fully sold out\" (TELUS release, 11 May 2026)", "geo": { "lat": 48.4489, "lon": -68.523, "precision": "city" } },
+        { "id": "kamloops", "region": "CA-BC", "site": "Kamloops", "status": "planned", "basis": "claimed", "source": "https://www.newswire.ca/news-releases/telus-and-government-of-canada-advance-work-to-scale-canada-s-sovereign-ai-infrastructure-854223505.html", "checked": "2026-12-09", "note": "To come online later in 2026 (TELUS release, 11 May 2026); opening not yet confirmed", "geo": { "lat": 50.6745, "lon": -120.3273, "precision": "city" } },
+        { "id": "vancouver-m3", "region": "CA-BC", "site": "Vancouver (M3, Mount Pleasant)", "status": "planned", "basis": "claimed", "source": "https://www.newswire.ca/news-releases/telus-and-government-of-canada-advance-work-to-scale-canada-s-sovereign-ai-infrastructure-854223505.html", "checked": "2026-12-09", "note": "To open at the end of 2026 and scale through 2028 (TELUS release)", "geo": { "lat": 49.2627, "lon": -123.1007, "precision": "city" } },
+        { "id": "vancouver-150wg", "region": "CA-BC", "site": "Vancouver (150 West Georgia)", "status": "planned", "basis": "claimed", "source": "https://www.newswire.ca/news-releases/telus-and-government-of-canada-advance-work-to-scale-canada-s-sovereign-ai-infrastructure-854223505.html", "checked": "2026-12-09", "note": "To come online in 2029 (TELUS release)", "geo": { "lat": 49.2808, "lon": -123.1135, "precision": "city" } }
       ],
       "models": [],
-      "models_note": "Pay-per-token open models; TELUS has not published which models each site serves."
+      "models_note": "TELUS has not published which models each site serves (checked 2026-12-09)."
     },
     {
       "id": "bell-ai-fabric",
@@ -154,8 +155,10 @@
       ],
       "operator": { "name": "Bell Canada", "country": "CA" },
       "sites": [
-        { "id": "kamloops", "region": "CA-BC", "site": "Kamloops", "status": "live", "basis": "claimed", "facility_operator": "Groq", "source": "https://groq.com/newsroom/groq-becomes-exclusive-inference-provider-for-bell-canadas-sovereign-ai-network", "checked": "2026-11-02", "note": "Groq inference site. Announced 28 May 2025 as a 7 MW Groq facility \"coming online in June\"; neither Groq nor Bell has confirmed the opening since, and a third-party directory lists it as operational.", "geo": { "lat": 50.6745, "lon": -120.3273, "precision": "city" } },
-        { "id": "merritt", "region": "CA-BC", "site": "Merritt", "status": "planned", "basis": "claimed", "facility_operator": "BUZZ HPC, Hypertec", "note": "For Cohere; expected late 2026 to early 2027 (news report)", "geo": { "lat": 50.1113, "lon": -120.7862, "precision": "city" } }
+        { "id": "kamloops", "region": "CA-BC", "site": "Kamloops", "status": "live", "basis": "claimed", "facility_operator": "Groq", "source": "https://groq.com/newsroom/groq-becomes-exclusive-inference-provider-for-bell-canadas-sovereign-ai-network", "checked": "2026-12-09", "note": "Groq inference site. Announced 28 May 2025 as a 7 MW Groq facility; BNN Bloomberg (7 May 2026) reports the Kamloops facility opened in 2025, and Groq lists Kamloops as CA-1 on its platform page (undated). Bell's current AI Fabric page no longer names Groq.", "geo": { "lat": 50.6745, "lon": -120.3273, "precision": "city" } },
+        { "id": "merritt", "region": "CA-BC", "site": "Merritt (phase 1)", "status": "live", "basis": "claimed", "facility_operator": "BUZZ HPC", "source": "https://www.bnnbloomberg.ca/business/company-news/2026/05/07/bell-ceo-confident-in-lofty-revenue-targets-as-it-doubles-down-on-ai-data-centres/", "checked": "2026-12-09", "note": "6.5 MW GPU cloud launched in March 2026 (news report); which models it serves is not published", "geo": { "lat": 50.1113, "lon": -120.7862, "precision": "city" } },
+        { "id": "merritt-2", "region": "CA-BC", "site": "Merritt (Cohere expansion)", "status": "planned", "basis": "claimed", "facility_operator": "BUZZ HPC, Hypertec", "source": "https://cohere.com/blog/cohere-canada-commitment", "checked": "2026-12-09", "note": "For Cohere models under Cohere's C$309M Bell AI Fabric partnership; reported for early 2027 (secondary sources)", "geo": { "lat": 50.1113, "lon": -120.7862, "precision": "city" } },
+        { "id": "sherwood", "region": "CA-SK", "site": "Sherwood, Saskatchewan", "status": "planned", "basis": "claimed", "checked": "2026-12-09", "note": "300 MW campus near Regina; Cerebras and CoreWeave named as tenants; first hall due in the first half of 2027 (news reports)", "geo": { "lat": 50.4452, "lon": -104.6189, "precision": "region" } }
       ],
       "models": [],
       "models_note": "Kamloops models not disclosed. GroqCloud's public catalogue is not site-specific."
@@ -169,7 +172,7 @@
       ],
       "operator": { "name": "ThinkOn", "country": "CA", "url": "https://thinkon.com" },
       "sites": [
-        { "id": "ca", "region": "CA", "site": "Canadian data centres (not named)", "status": "live", "basis": "documented", "source": "https://thinkon.com/blogs/selected-to-power-canadas-sovereign-ai-platform/", "checked": "2026-11-02" }
+        { "id": "ca", "region": "CA", "site": "Canadian data centres (not named)", "status": "live", "basis": "documented", "source": "https://thinkon.com/blogs/selected-to-power-canadas-sovereign-ai-platform/", "checked": "2026-12-09" }
       ],
       "models": [],
       "models_note": "Hosts the federal GC AI Platform and CANChat; models not published."
@@ -180,8 +183,8 @@
       "residency_of": "world:oci-genai",
       "operator": { "name": "Oracle", "country": "US", "url": "https://docs.oracle.com/en-us/iaas/Content/generative-ai/regions-without-local-on-demand-model-hosting.htm" },
       "sites": [
-        { "id": "yyz", "region": "CA-ON", "site": "Toronto", "status": "live", "basis": "documented", "source": "https://docs.oracle.com/en-us/iaas/Content/generative-ai/regions-without-local-on-demand-model-hosting.htm", "checked": "2026-11-02", "geo": { "lat": 43.6532, "lon": -79.3832, "precision": "city" } },
-        { "id": "yul", "region": "CA-QC", "site": "Montréal", "status": "live", "basis": "documented", "source": "https://docs.oracle.com/en-us/iaas/Content/generative-ai/regions-without-local-on-demand-model-hosting.htm", "checked": "2026-11-02", "geo": { "lat": 45.5019, "lon": -73.5674, "precision": "city" } }
+        { "id": "yyz", "region": "CA-ON", "site": "Toronto", "status": "live", "basis": "documented", "source": "https://docs.oracle.com/en-us/iaas/Content/generative-ai/regions-without-local-on-demand-model-hosting.htm", "checked": "2026-12-09", "geo": { "lat": 43.6532, "lon": -79.3832, "precision": "city" } },
+        { "id": "yul", "region": "CA-QC", "site": "Montréal", "status": "live", "basis": "documented", "source": "https://docs.oracle.com/en-us/iaas/Content/generative-ai/regions-without-local-on-demand-model-hosting.htm", "checked": "2026-12-09", "geo": { "lat": 45.5019, "lon": -73.5674, "precision": "city" } }
       ],
       "models": [],
       "models_note": "No local on-demand model hosting: requests from these regions are processed in other regions."
@@ -190,12 +193,12 @@
       "id": "ovhcloud",
       "name": "OVHcloud (Beauharnois)",
       "residency_of": "world:ovhcloud",
-      "operator": { "name": "OVHcloud", "country": "FR", "url": "https://help.ovhcloud.com/csm/en-public-cloud-ai-endpoints-capabilities?id=kb_article_view" },
+      "operator": { "name": "OVHcloud", "country": "FR", "url": "https://docs.ovhcloud.com/" },
       "sites": [
-        { "id": "bhs", "region": "CA-QC", "site": "Beauharnois", "status": "live", "basis": "documented", "source": "https://help.ovhcloud.com/csm/en-public-cloud-ai-endpoints-capabilities?id=kb_article_view", "checked": "2026-11-02", "note": "General cloud region", "geo": { "lat": 45.3151, "lon": -73.8724, "precision": "city" } }
+        { "id": "bhs", "region": "CA-QC", "site": "Beauharnois", "status": "live", "basis": "documented", "source": "https://help.ovhcloud.com/csm/en-public-cloud-ai-endpoints-capabilities?id=kb_article_view", "checked": "2026-12-09", "note": "General cloud region", "geo": { "lat": 45.3151, "lon": -73.8724, "precision": "city" } }
       ],
       "models": [],
-      "models_note": "No models served here: AI Endpoints runs in Gravelines, France."
+      "models_note": "OVHcloud serves no models here: AI Endpoints is \"hosted in Europe\" (docs last updated 10 Nov 2026). Some third-party AI services say they run on OVHcloud servers in Québec."
     },
     {
       "id": "isaic",
@@ -206,7 +209,7 @@
       ],
       "operator": { "name": "University of Alberta", "country": "CA", "url": "https://isaic.ca" },
       "sites": [
-        { "id": "edmonton", "region": "CA-AB", "site": "Edmonton", "status": "live", "basis": "documented", "source": "https://isaic.ca", "checked": "2026-11-02", "geo": { "lat": 53.5461, "lon": -113.4938, "precision": "city" } }
+        { "id": "edmonton", "region": "CA-AB", "site": "Edmonton", "status": "live", "basis": "documented", "source": "https://isaic.ca", "checked": "2026-12-09", "geo": { "lat": 53.5461, "lon": -113.4938, "precision": "city" } }
       ],
       "models": [],
       "models_note": "GPU rental (L40S, A100, H100); no hosted models."
@@ -217,7 +220,7 @@
       "residency_of": "world:wandb",
       "operator": { "name": "CoreWeave", "country": "US" },
       "sites": [
-        { "id": "cambridge", "region": "CA-ON", "site": "Cambridge", "status": "live", "basis": "claimed", "note": "Cohere is the anchor tenant (news report)", "geo": { "lat": 43.3616, "lon": -80.3144, "precision": "city" } }
+        { "id": "cambridge", "region": "CA-ON", "site": "Cambridge", "status": "live", "basis": "claimed", "note": "Cohere is the anchor tenant (news report)", "geo": { "lat": 43.3616, "lon": -80.3144, "precision": "city" }, "checked": "2026-12-09" }
       ],
       "models": [],
       "models_note": "Private workloads; no public model API."
@@ -231,10 +234,62 @@
       ],
       "operator": { "name": "QScale" },
       "sites": [
-        { "id": "levis", "region": "CA-QC", "site": "Lévis", "status": "live", "basis": "claimed", "note": "Bought by Goldman Sachs Alternatives in May 2026 (news report)", "geo": { "lat": 46.8033, "lon": -71.1779, "precision": "city" } }
+        { "id": "levis", "region": "CA-QC", "site": "Lévis", "status": "live", "basis": "claimed", "note": "Bought by Goldman Sachs Alternatives in May 2026; the founders remain shareholders (QScale release, 13 May 2026)", "geo": { "lat": 46.8033, "lon": -71.1779, "precision": "city" }, "checked": "2026-12-09" }
       ],
       "models": [],
       "models_note": "Colocation only; no model service."
+    },
+    {
+      "id": "spur",
+      "name": "SPUR Compute (Waterloo)",
+      "kind": "inference",
+      "residency": [
+        { "commitment": "processing", "scope": ["CA"], "availability": "default", "statement": "SPUR says its own-hosted models are \"Hosted in Canada\".", "source": "https://ai.spuric.com/", "checked": "2026-12-09" }
+      ],
+      "operator": { "name": "SPUR Innovation Centre", "country": "CA", "url": "https://ai.spuric.com/" },
+      "note": "Open models on its own B300 GPUs, \"Hosted in Canada\" (own pages, undated). Models it reaches through OpenRouter are not hosted by SPUR and are not listed.",
+      "sites": [
+        { "id": "waterloo", "region": "CA-ON", "site": "Waterloo", "status": "live", "basis": "claimed", "source": "https://spuric.com/scale.html", "checked": "2026-12-09", "note": "City from the operator's address; the hosting site is not named", "geo": { "lat": 43.4643, "lon": -80.5204, "precision": "city" } }
+      ],
+      "models": [
+        { "name": "GLM-5.2", "family": "zhipu", "lineage_origins": ["CN"] },
+        { "name": "DeepSeek V4", "family": "deepseek", "lineage_origins": ["CN"] }
+      ],
+      "models_note": "Qwen and Llama models are also named without versions."
+    },
+    {
+      "id": "augure",
+      "name": "Augure",
+      "kind": "inference",
+      "residency": [
+        { "commitment": "processing", "scope": ["CA"], "availability": "default", "statement": "Augure marks the listed models as served in Canada only; its other models run in Canada first with a disclosed failover to the EU.", "source": "https://augureai.ca/docs/models", "checked": "2026-12-09" }
+      ],
+      "operator": { "name": "The Altercation Company", "country": "CA", "url": "https://augureai.ca/docs/models" },
+      "note": "Only models the provider marks as served in Canada only are listed. Its main models run in Canada first with a disclosed failover to the EU, so they are left out.",
+      "sites": [
+        { "id": "ca", "region": "CA", "site": "Canada (site not named)", "status": "live", "basis": "claimed", "source": "https://augureai.ca/docs/models", "checked": "2026-12-09" }
+      ],
+      "models": [
+        { "name": "tofino-3", "family": "augure" },
+        { "name": "open-glm-5-3", "family": "zhipu", "lineage_origins": ["CN"], "note": "Preview, no SLA" },
+        { "name": "open-qwen-3.8-flash-next", "family": "qwen", "lineage_origins": ["CN"], "note": "Preview, no SLA" }
+      ]
+    },
+    {
+      "id": "secuai",
+      "name": "SecuAI",
+      "kind": "inference",
+      "residency": [
+        { "commitment": "processing", "scope": ["CA"], "availability": "default", "statement": "SecuAI says its hosted model runs on OVHcloud servers in Québec.", "source": "https://secuaas.com/en/secuai", "checked": "2026-12-09" }
+      ],
+      "operator": { "name": "SecuAAS (9463-7220 Québec inc.)", "country": "CA", "url": "https://secuaas.com/en/secuai" },
+      "note": "Runs on OVHcloud servers in Québec (provider's page, undated). Other models, outside Canada, are offered at the client's choice and are not listed.",
+      "sites": [
+        { "id": "qc", "region": "CA-QC", "site": "OVHcloud, Québec (site not named)", "status": "live", "basis": "claimed", "facility_operator": "OVHcloud", "source": "https://secuaas.com/en/secuai", "checked": "2026-12-09" }
+      ],
+      "models": [
+        { "name": "Qwen3.6 35B-A3B", "family": "qwen", "lineage_origins": ["CN"] }
+      ]
     }
   ]
 }
