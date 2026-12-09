@@ -1,8 +1,9 @@
-// Where models run: a live map of known serving sites from the registry, shared by the home and
-// Europe pages. Markup: <div class="sitemap" hidden data-countries="FR,DE,..." data-label="Europe">
+// Where models run: a live map of known serving sites from the registry, shared by the home, Europe
+// and Canada pages. Markup: <div class="sitemap" hidden data-countries="FR,DE,..." data-label="Europe">
 // and a <p data-where-sum> holding a snapshot line. The summary refreshes from the registry;
 // Leaflet and the map tiles load only when the map scrolls into view, and the snapshot line
-// stays if anything fails.
+// stays if anything fails. data-group="region" summarises by province or state instead of by
+// country (for one-country pages). The page's <html lang> picks English or French text.
 (() => {
   const REG = 'https://registry.opennodes.io';
   const LEAFLET = {
@@ -10,11 +11,43 @@
     js: ['https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js', 'sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g=='],
   };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-  const plural = (n, w, many = w + 's') => `${n.toLocaleString('en-US')} ${n === 1 ? w : many}`;
+  const FR = (document.documentElement.lang || 'en').toLowerCase().startsWith('fr');
+  const LOCALE = FR ? 'fr-CA' : 'en-US';
+  // Every visible word, in the page's language. Registry values (site names, notes, model names)
+  // stay as published.
+  const T = FR ? {
+    site: ['site', 'sites'], provider: ['fournisseur', 'fournisseurs'], model: ['modèle', 'modèles'],
+    country: ['pays', 'pays'], moreCountry: ['autre pays', 'autres pays'], moreRegion: ['autre région', 'autres régions'],
+    resIn: ' en ', region: ['région', 'régions'], live: 'en service', planned: 'prévus', in: ' au ', from: ' de ',
+    head: 'Données en direct du registre : ', none: (l) => `Données en direct du registre : aucun site${l ? ' au ' + l : ''} n'est encore cartographié.`,
+    notNamed: 'site non nommé', noModels: 'aucun modèle publié', approx: (p) => `Approximatif : seul le niveau « ${p} » est connu`,
+    residency: 'Résidence : ', card: 'fiche du nœud', and: '; et ',
+    status: { live: 'en service', planned: 'prévu' }, basis: { claimed: 'déclaré', documented: 'documenté', measured: 'mesuré', attested: 'attesté' },
+    RES: { processing: 'traitement', storage: 'stockage seulement', none: 'aucune zone fixe', unstated: 'non précisé' },
+    optIn: ' (sur demande)', enterprise: ' (entreprise)',
+  } : {
+    site: ['site', 'sites'], provider: ['provider', 'providers'], model: ['model', 'models'],
+    country: ['country', 'countries'], moreCountry: ['more country', 'more countries'], moreRegion: ['more region', 'more regions'],
+    resIn: ' in ', region: ['region', 'regions'], live: 'live', planned: 'planned', in: ' in ', from: ' from ',
+    head: 'Live from the registry: ', none: (l) => `Live from the registry: no sites${l ? ' in ' + l : ''} are mapped yet.`,
+    notNamed: 'site not named', noModels: 'no models listed', approx: (p) => `Approximate: only the ${p} is known`,
+    residency: 'Residency: ', card: 'node card', and: '; and ',
+    status: {}, basis: {},
+    RES: { processing: 'processing', storage: 'storage only', none: 'no fixed area', unstated: 'not stated' },
+    optIn: ' (opt in)', enterprise: ' (enterprise)',
+  };
+  const plural = (n, [one, many]) => `${n.toLocaleString(LOCALE)} ${n === 1 ? one : many}`;
+  // Canadian provinces and territories (ISO 3166-2:CA): Intl.DisplayNames has no subdivisions.
+  const PROVINCES = FR
+    ? { AB: 'Alberta', BC: 'Colombie-Britannique', MB: 'Manitoba', NB: 'Nouveau-Brunswick', NL: 'Terre-Neuve-et-Labrador', NS: 'Nouvelle-Écosse', NT: 'Territoires du Nord-Ouest', NU: 'Nunavut', ON: 'Ontario', PE: 'Île-du-Prince-Édouard', QC: 'Québec', SK: 'Saskatchewan', YT: 'Yukon' }
+    : { AB: 'Alberta', BC: 'British Columbia', MB: 'Manitoba', NB: 'New Brunswick', NL: 'Newfoundland and Labrador', NS: 'Nova Scotia', NT: 'Northwest Territories', NU: 'Nunavut', ON: 'Ontario', PE: 'Prince Edward Island', QC: 'Quebec', SK: 'Saskatchewan', YT: 'Yukon' };
+  const regionName = (r) => {
+    const [c, sub] = String(r ?? '').split('-');
+    return (c === 'CA' && PROVINCES[sub]) || (sub ? r : (FR ? 'province non précisée' : 'province not stated'));
+  };
   // A residency commitment (ONP-2 §3b) in a few words: "processing in EU (opt in)".
-  const RES = { processing: 'processing', storage: 'storage only', none: 'no fixed area', unstated: 'not stated' };
-  const residency = (r) => `${RES[r.commitment] ?? RES.unstated}${r.scope?.length ? ' in ' + r.scope.join(r.per_region ? ' or ' : '+') : ''}`
-    + (r.availability === 'opt_in' ? ' (opt in)' : r.availability === 'enterprise' ? ' (enterprise)' : '');
+  const residency = (r) => `${T.RES[r.commitment] ?? T.RES.unstated}${r.scope?.length ? T.resIn + r.scope.join(r.per_region ? (FR ? ' ou ' : ' or ') : '+') : ''}`
+    + (r.availability === 'opt_in' ? T.optIn : r.availability === 'enterprise' ? T.enterprise : '');
   const loadLeaflet = () => new Promise((resolve, reject) => {
     const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: LEAFLET.css[0], integrity: LEAFLET.css[1], crossOrigin: 'anonymous', referrerPolicy: 'no-referrer' });
     const js = Object.assign(document.createElement('script'), { src: LEAFLET.js[0], integrity: LEAFLET.js[1], crossOrigin: 'anonymous', referrerPolicy: 'no-referrer' });
@@ -23,23 +56,28 @@
     document.head.append(css, js);
   });
 
-  /** "Live from the registry: 23 sites in 2 countries — Canada, 20 sites from 14 providers; ..." */
-  function summary(sites, label) {
-    const names = new Intl.DisplayNames(['en'], { type: 'region' });
-    const byCountry = new Map();
+  /** "Live from the registry: 23 sites in 2 countries — Canada, 20 sites from 14 providers; ..."
+   *  With byRegion: "Live from the registry: 28 sites from 22 providers in Canada — Quebec, 11 sites from 9 providers; ..." */
+  function summary(sites, label, byRegion) {
+    const names = new Intl.DisplayNames([FR ? 'fr' : 'en'], { type: 'region' });
+    const groups = new Map();
     for (const s of sites) {
-      const c = byCountry.get(s.country) ?? { sites: 0, providers: new Set() };
+      const k = byRegion ? regionName(s.region) : s.country;
+      const c = groups.get(k) ?? { sites: 0, providers: new Set() };
       c.sites++; c.providers.add(s.node_id);
-      byCountry.set(s.country, c);
+      groups.set(k, c);
     }
-    if (!sites.length) return `Live from the registry: no sites${label ? ' in ' + label : ''} are mapped yet.`;
-    // The six largest countries by name; the rest as a count, so the line stays one or two lines.
-    const rows = [...byCountry].sort((a, b) => b[1].sites - a[1].sites).slice(0, 6)
-      .map(([c, v]) => `${names.of(c) ?? c}, ${plural(v.sites, 'site')} from ${plural(v.providers.size, 'provider')}`);
-    const more = byCountry.size - rows.length;
+    if (!sites.length) return T.none(label);
+    // The six largest groups by name; the rest as a count, so the line stays one or two lines.
+    const rows = [...groups].sort((a, b) => b[1].sites - a[1].sites).slice(0, 6)
+      .map(([k, v]) => `${byRegion ? k : names.of(k) ?? k}, ${plural(v.sites, T.site)}${T.from}${plural(v.providers.size, T.provider)}`);
+    const more = groups.size - rows.length;
     const planned = sites.filter((s) => s.status === 'planned').length;
-    return `Live from the registry: ${plural(sites.length, 'site')} in ${plural(byCountry.size, 'country', 'countries')}${label ? ' in ' + label : ''}`
-      + `${planned ? ` (${sites.length - planned} live, ${planned} planned)` : ''} — ${rows.join('; ')}${more ? `; and ${plural(more, 'more country', 'more countries')}` : ''}.`;
+    const total = byRegion
+      ? `${plural(sites.length, T.site)}${T.from}${plural(new Set(sites.map((s) => s.node_id)).size, T.provider)}`
+      : `${plural(sites.length, T.site)}${T.in}${plural(groups.size, T.country)}`;
+    return `${T.head}${total}${label ? T.in + label : ''}`
+      + `${planned ? ` (${(sites.length - planned).toLocaleString(LOCALE)} ${T.live}, ${planned.toLocaleString(LOCALE)} ${T.planned})` : ''} — ${rows.join(FR ? ' ; ' : '; ')}${more ? `${T.and}${plural(more, byRegion ? T.moreRegion : T.moreCountry)}` : ''}.`;
   }
 
   async function draw(box, sites) {
@@ -66,12 +104,12 @@
         radius: Math.min(22, 6 + Math.sqrt(models) * 2.2), color: accent, weight: 2, fillColor: accent,
         fillOpacity: group.every((s) => s.geo.derived) ? 0 : 0.55, dashArray: planned ? '4 3' : null,
       }).bindPopup(group.map((s) => `<div class="site"><b>${esc(s.provider)}</b>${s.operator_country ? ` (${esc(s.operator_country)})` : ''}<br>
-        ${esc(s.site ?? 'site not named')} · ${esc(s.region)} · ${esc(s.status)} · ${esc(s.basis)}
-        ${s.geo.derived ? `<br><i>Approximate: only the ${esc(s.geo.precision)} is known</i>` : ''}
-        <br>${s.models.length ? esc(s.models.slice(0, 6).map((m) => m.name).join(', ')) + (s.models.length > 6 ? ` +${s.models.length - 6} more` : '') : esc(s.models_note ?? 'no models listed')}
-        ${s.residency?.length ? `<br>Residency: ${esc(s.residency.map(residency).join('; '))}` : ''}
-        ${s.source === 'seed' && s.node_id.startsWith('import.seed.') ? '' : `<br><a href="${REG}/#/node/${encodeURIComponent(s.node_id)}">node card</a>`}</div>`).join(''), { maxWidth: 300, maxHeight: 300 })
-        .bindTooltip(`${plural(group.length, 'site')} · ${plural(models, 'model')}`)
+        ${esc(s.site ?? T.notNamed)} · ${esc(s.region)} · ${esc(T.status[s.status] ?? s.status)} · ${esc(T.basis[s.basis] ?? s.basis)}
+        ${s.geo.derived ? `<br><i>${esc(T.approx(s.geo.precision))}</i>` : ''}
+        <br>${s.models.length ? esc(s.models.slice(0, 6).map((m) => m.name).join(', ')) + (s.models.length > 6 ? ` +${s.models.length - 6}${FR ? ' autres' : ' more'}` : '') : esc(s.models_note ?? T.noModels)}
+        ${s.residency?.length ? `<br>${T.residency}${esc(s.residency.map(residency).join('; '))}` : ''}
+        ${s.source === 'seed' && s.node_id.startsWith('import.seed.') ? '' : `<br><a href="${REG}/#/node/${encodeURIComponent(s.node_id)}">${T.card}</a>`}</div>`).join(''), { maxWidth: 300, maxHeight: 300 })
+        .bindTooltip(`${plural(group.length, T.site)} · ${plural(models, T.model)}`)
         .addTo(map);
       bounds.push([lat, lon]);
     }
@@ -90,7 +128,7 @@
     try {
       const j = await (await fetch(REG + '/v0/locations')).json();
       const sites = only ? j.sites.filter((s) => only.has(s.country)) : j.sites;
-      if (sum) sum.textContent = summary(sites, box.dataset.label);
+      if (sum) sum.textContent = summary(sites, box.dataset.label, box.dataset.group === 'region');
       await draw(box, sites);
     } catch { box.hidden = true; /* keep the snapshot line and the links */ }
   }, { rootMargin: '200px' });

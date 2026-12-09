@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="fr-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenNodes pour le Canada</title>
+<meta name="description" content="Où les modèles d'IA sont servis au Canada, avec leur niveau de preuve; un guide en langage clair du Fonds d'accès à une capacité de calcul pour l'IA; et les questions à poser sur l'endroit où la mémoire d'un agent est conservée.">
+<link rel="canonical" href="https://opennodes.io/ca/fr">
+<link rel="alternate" hreflang="en-CA" href="https://opennodes.io/ca">
+<link rel="alternate" hreflang="fr-CA" href="https://opennodes.io/ca/fr">
+<link rel="alternate" hreflang="x-default" href="https://opennodes.io/ca">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenNodes">
+<meta property="og:locale" content="fr_CA">
+<meta property="og:title" content="OpenNodes pour le Canada">
+<meta property="og:description" content="Où les modèles d'IA sont servis au Canada, avec leur niveau de preuve; un guide en langage clair du Fonds d'accès à une capacité de calcul pour l'IA; et les questions à poser sur l'endroit où la mémoire d'un agent est conservée.">
+<meta property="og:url" content="https://opennodes.io/ca/fr">
+<meta property="og:image" content="https://opennodes.io/media/og-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="OpenNodes — AI inference, measured, not just claimed">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#F7F9FA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101820" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/media/fonts/source-serif-4-latin-9.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/media/fonts/fonts.css">
+<style>
+  :root {
+    --ground: #F7F9FA; --panel: #FFFFFF; --panel-2: #EEF2F4;
+    --ink: #1C2733; --muted: #5C6E7E; --line: #D6DEE3;
+    --accent: #0F7A80; --accent-soft: #EAF4F5; --on-accent: #FFFFFF; --accent-strong: #0B6166; --good: #2F6B3A;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #101820; --panel: #16202A; --panel-2: #1C2833;
+      --ink: #E4EBF0; --muted: #8FA1B0; --line: #2C3B48;
+      --accent: #4FC0C6; --accent-soft: #12333A; --on-accent: #0B1A20; --accent-strong: #7AD3D8; --good: #7CC08A;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--ground); color: var(--ink);
+    font-family: "Source Serif 4", Georgia, serif;
+    font-size: 1.05rem; line-height: 1.62;
+  }
+  .wrap { max-width: 46rem; margin: 0 auto; padding: 0 1.25rem; }
+  h1, h2, h3 { font-family: "Archivo", "Helvetica Neue", Arial, sans-serif; line-height: 1.12; text-wrap: balance; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  code, .mono { font-family: "IBM Plex Mono", ui-monospace, Consolas, monospace; font-size: 0.85em; background: var(--panel-2); padding: 0.08em 0.35em; border-radius: 3px; }
+  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 0.9rem 1.1rem; overflow-x: auto; font-size: 0.82rem; line-height: 1.5; }
+  pre code { background: none; padding: 0; font-size: 1em; }
+
+  header.hero { padding: 4.5rem 0 3rem; border-bottom: 1px solid var(--line); }
+  .hero h1 { font-size: 3rem; font-weight: 700; letter-spacing: -0.02em; margin: 0.4rem 0 1rem; }
+  .hero .lede { font-size: 1.2rem; max-width: 40rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1.4rem 0 0; }
+  .chip { font-family: "IBM Plex Mono", monospace; font-size: 0.74rem; padding: 0.34rem 0.7rem; border-radius: 2px; background: var(--panel-2); border: 1px solid var(--line); color: var(--muted); }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.8rem; margin-top: 1.8rem; }
+  .btn { display: inline-block; font-family: "Archivo", sans-serif; font-weight: 600; font-size: 0.95rem; text-decoration: none; padding: 0.65rem 1.2rem; border-radius: 4px; border: 1px solid var(--accent); }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  .btn.secondary { color: var(--accent); background: transparent; }
+
+  section { padding: 2.6rem 0; border-bottom: 1px solid var(--line); }
+  section h2 { font-size: 1.5rem; margin: 0 0 1rem; }
+
+  .steps { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 1.2rem; }
+  .step { display: grid; grid-template-columns: 8.5rem 1fr; gap: 0.8rem; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); padding: 0.7rem 0.9rem; align-items: baseline; }
+  .step .k { font-family: "IBM Plex Mono", monospace; font-size: 0.76rem; font-weight: 600; color: var(--accent); }
+  .step .d { font-size: 0.92rem; color: var(--muted); font-family: "Archivo", sans-serif; }
+  @media (max-width: 560px) { .step { grid-template-columns: 1fr; gap: 0.15rem; } .hero h1 { font-size: 2.3rem; } }
+
+  .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1.2rem; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  .card { min-width: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); padding: 1rem 1.1rem; }
+  .card h3 { font-size: 1rem; margin: 0 0 0.4rem; }
+  .card p { font-size: 0.92rem; color: var(--muted); margin: 0; }
+
+  ul.spec { list-style: none; padding: 0; margin: 1rem 0 0; }
+  ul.spec li { padding: 0.5rem 0; border-bottom: 1px dashed var(--line); font-size: 0.95rem; }
+  ul.spec .mono { margin-right: 0.5rem; }
+
+  footer { padding: 2.2rem 0 3rem; font-family: "Archivo", sans-serif; font-size: 0.85rem; color: var(--muted); }
+</style>
+<style>
+  table.map { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin-top: 1rem; font-family: "Archivo", sans-serif; }
+  table.map th, table.map td { text-align: left; vertical-align: top; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--line); }
+  table.map th { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+  .tag { font-family: "IBM Plex Mono", monospace; font-size: 0.7rem; padding: 0.1rem 0.4rem; border-radius: 2px; white-space: nowrap; }
+  .live { background: var(--accent-soft); color: var(--accent); }
+  .soon { background: var(--panel-2); color: var(--muted); }
+  .tablewrap { overflow-x: auto; }
+  @media (max-width: 560px) { table.map { font-size: 0.82rem; } }
+</style>
+<style>
+  section ul { padding-left: 1.2rem; } section li { margin: 0.3rem 0; }
+  /* where models run in Europe: a live map of known serving sites, fed by the registry */
+  .sitemap { height: 380px; margin-top: 1.2rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); }
+  .sitemap[hidden] { display: none; }
+  .sitemap .leaflet-popup-content { font-family: "Archivo", "Helvetica Neue", Arial, sans-serif; font-size: 0.82rem; line-height: 1.4; }
+  .sitemap .leaflet-popup-content .site + .site { border-top: 1px solid #D6DEE3; margin-top: 0.4rem; padding-top: 0.4rem; }
+  .where-sum { margin: 0.7rem 0 0; font-family: "Archivo", sans-serif; font-size: 0.85rem; color: var(--muted); }
+  @media (max-width: 560px) { .sitemap { height: 300px; } }
+</style>
+<style>
+  /* shared layer: browser surfaces follow the theme; states for links, buttons and focus; the site menu */
+  :root { color-scheme: light dark; }
+  ::selection { background: var(--accent); color: var(--on-accent); }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+  .btn { transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+  .btn.primary:hover { background: var(--accent-strong); border-color: var(--accent-strong); }
+  .btn.secondary:hover { background: var(--accent-soft); }
+  .skip { position: absolute; left: 1rem; top: -4rem; z-index: 10; font-family: "Archivo", sans-serif; font-weight: 600; padding: 0.5rem 0.9rem; border-radius: 4px; background: var(--accent); color: var(--on-accent); }
+  .skip:focus { top: 0.6rem; }
+  nav.top { font-family: "Archivo", sans-serif; font-size: 0.9rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
+  nav.top .wrap { display: flex; flex-wrap: wrap; align-items: center; column-gap: 1.2rem; }
+  nav.top a { padding: 0.4rem 0; white-space: nowrap; text-decoration: none; }
+  nav.top a:hover { text-decoration: underline; }
+  nav.top a[aria-current="page"] { color: var(--ink); text-decoration: underline; text-underline-offset: 0.4em; text-decoration-thickness: 2px; }
+  nav.top .brand { display: inline-flex; align-items: center; gap: 0.45rem; font-weight: 700; color: var(--ink); margin-right: auto; }
+  nav.top .brand[aria-current="page"] { text-decoration: none; }
+  @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+</style>
+<style>
+  ol { padding-left: 1.4rem; } ol li { margin: 0.3rem 0; }
+  section h3 { font-size: 1.05rem; margin: 1.4rem 0 0.4rem; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Passer au contenu</a>
+<nav class="top" aria-label="Site"><div class="wrap"><a class="brand" href="/"><img src="/favicon.svg" width="20" height="20" alt="">OpenNodes</a><a href="https://registry.opennodes.io/">Registre</a><a href="https://registry.opennodes.io/#/where">Carte</a><a href="/integrations">Intégrations</a><a href="/eu">Europe</a><a href="/ca/fr" aria-current="page">Canada</a><a href="/about">À propos</a><a href="https://github.com/opennodes-io/opennodes">GitHub</a><a href="/ca" hreflang="en-CA" lang="en">English</a></div></nav>
+<main id="main" tabindex="-1">
+
+<header class="hero"><div class="wrap">
+  <h1 style="font-size:2.4rem">Une façon ouverte de trouver et de vérifier l'inférence d'IA servie au Canada</h1>
+  <p class="lede">OpenNodes est un protocole ouvert et un registre à code source ouvert pour <b>trouver et vérifier des points d'accès d'inférence d'IA</b>, d'une région infonuagique à Montréal à un nuage GPU canadien ou une grappe universitaire. Les fournisseurs publient une autodescription signée; les registres vérifient automatiquement ces déclarations; les clients appellent directement le fournisseur. <b>OpenNodes n'est jamais sur le chemin des données.</b></p>
+  <div class="actions">
+    <a class="btn primary" href="https://registry.opennodes.io/#/where">Ouvrir la carte</a>
+    <a class="btn secondary" href="#fonds">Guide du Fonds d'accès</a>
+    <a class="btn secondary" href="https://github.com/opennodes-io/opennodes/blob/main/docs/06-canada-brief.fr.md">Ce résumé sur GitHub</a>
+  </div>
+</div></header>
+
+<section><div class="wrap">
+  <h2>L'angle mort canadien</h2>
+  <p>« Canadien » peut vouloir dire trois choses : une entreprise canadienne, un modèle conçu au Canada, ou un modèle <b>servi depuis un centre de données au Canada</b>. Elles coïncident souvent mal. L'API hébergée d'un développeur canadien peut tourner dans une région infonuagique américaine, et un modèle offert dans une région canadienne peut être traité dans un autre pays par routage interrégional. Les acheteurs qui ont besoin d'un traitement au Canada n'avaient aucun moyen ouvert et neutre de faire la différence. ONP consigne où chaque fournisseur sert, jusqu'à quel point on peut s'y fier, et permet aux clients de filtrer et d'acheminer en conséquence; l'appel (compatible OpenAI), les outils (MCP) et le paiement restent confiés aux normes existantes.</p>
+</div></section>
+
+<section id="where"><div class="wrap">
+  <h2>Où les modèles tournent au Canada</h2>
+  <p>Chaque site de service connu au Canada, avec les modèles qu'il sert dans la région et le degré de confiance de son emplacement : <b>déclaré</b> par le fournisseur ou la presse, <b>documenté</b> dans les pages du fournisseur, <b>mesuré</b> par les sondes du registre ou <b>attesté</b> dans une fiche signée. Un modèle n'est compté que là où le fournisseur indique qu'il est traité sur ce site; les modèles atteints par routage interrégional ne sont pas inscrits. Données tirées de sources publiques; les corrections sont les bienvenues par demande de tirage (pull request).</p>
+  <div class="sitemap" role="region" aria-label="Carte des sites de service connus au Canada" hidden
+    data-label="Canada" data-view="55,-95,3" data-countries="CA" data-group="region"></div>
+  <p class="where-sum" data-where-sum>Instantané du registre, 9 déc. 2026 : 36 sites de 25 fournisseurs au Canada (31 en service, 5 prévus) — Québec, 13 sites de 13 fournisseurs ; Colombie-Britannique, 8 de 4 ; Ontario, 7 de 7 ; province non précisée, 4 de 4 ; Alberta, 3 de 3 ; Saskatchewan, 1 de 1.</p>
+  <div class="actions">
+    <a class="btn primary" href="https://registry.opennodes.io/#/where">Ouvrir la carte complète</a>
+    <a class="btn secondary" href="https://registry.opennodes.io/v0/locations?country=CA&amp;format=geojson">GeoJSON</a>
+    <a class="btn secondary" href="https://registry.opennodes.io/v0/locations?country=CA&amp;format=csv">CSV</a>
+  </div>
+</div></section>
+
+<section id="fonds"><div class="wrap">
+  <h2>Guide : récupérer une partie des coûts de calcul grâce au Fonds d'accès à une capacité de calcul pour l'IA</h2>
+  <p>Le <b>Fonds d'accès à une capacité de calcul pour l'IA</b> du gouvernement du Canada, géré par Innovation, Sciences et Développement économique Canada (ISDE), rembourse une partie de ce que les organisations admissibles dépensent en capacité de calcul pour l'IA : 300 millions de dollars, plus 700 millions de dollars supplémentaires annoncés avec la stratégie nationale en IA. Le taux dépend de <b>qui fournit la capacité de calcul</b>, précisément la question à laquelle répond la carte ci-dessus. Voici un résumé en langage clair du guide du programme d'ISDE (mis à jour le 26 novembre 2026); <b>le guide lui-même prévaut</b>.</p>
+  <div class="steps">
+    <div class="step"><span class="k">Jusqu'à 80 %</span><span class="d">des coûts admissibles auprès d'un fournisseur de capacité de calcul <b>souveraine</b> : infrastructure au Canada, données traitées et stockées au Canada, entreprise constituée au Canada, de propriété canadienne, avec gouvernance et pouvoir décisionnel au Canada.</span></div>
+    <div class="step"><span class="k">Jusqu'à 50 %</span><span class="d">auprès d'un fournisseur de capacité de calcul <b>basée au Canada</b> : infrastructure au Canada, données traitées et stockées au Canada, entreprise constituée au Canada.</span></div>
+    <div class="step"><span class="k">0 %</span><span class="d">La capacité de calcul située à l'extérieur du Canada n'est pas admissible.</span></div>
+  </div>
+  <h3 style="margin-top:1.6rem">Qui peut présenter une demande</h3>
+  <ul>
+    <li>Les organisations au Canada comptant moins de 500 employés en équivalent temps plein (ÉTP) qui développent des produits d'IA : entreprises à but lucratif, organismes sans but lucratif ou de bienfaisance, y compris les établissements postsecondaires qui respectent tous les critères; un consortium peut présenter une demande par l'intermédiaire d'un demandeur principal admissible. Les entreprises non constituées en société détenues et contrôlées à au moins 51 % par des Autochtones peuvent aussi être admissibles. La section 1.2 du guide donne tous les critères.</li>
+    <li>L'inférence est une activité admissible, pas seulement l'entraînement des modèles. Projets de 100 000 $ à 5 millions de dollars, se terminant au plus tard le 31 mars 2030. Une seule demande par numéro d'entreprise. On peut présenter une demande avant d'avoir un contrat de calcul, mais un contrat actif est exigé avant la signature de l'accord de contribution.</li>
+    <li>L'appel de propositions en cours vise les <b>sciences de la santé et de la vie</b>. Déclaration d'intérêt au plus tard le <b>17 décembre 2026 à 23 h 59 (heure de l'Est)</b>; demande complète au plus tard le <b>4 janvier 2027</b>. Les décisions prennent environ 90 jours ouvrables; les demandes de remboursement sont trimestrielles.</li>
+  </ul>
+  <h3>Ce qui compte</h3>
+  <ul>
+    <li><b>Admissible :</b> les contrats de service avec des fournisseurs de capacité de calcul pour l'IA, y compris le traitement IA/AA. Le taux suit le fournisseur utilisé, et un projet peut combiner des fournisseurs; le gabarit budgétaire d'ISDE calcule la combinaison. L'aide gouvernementale totale ne peut dépasser 100 % des coûts admissibles.</li>
+    <li><b>Non admissible :</b> TPS/TVH, paiements anticipés au-delà de l'accord, intérêts, plans de soutien ou de service, frais juridiques, amendes et pénalités, migration de données autre que vers un fournisseur souverain, et la capacité de calcul que le bénéficiaire se fournit à lui-même.</li>
+    <li><b>Aucuns honoraires de réussite :</b> le programme interdit de verser à quiconque une commission, des honoraires conditionnels ou des honoraires de réussite pour l'obtention du financement.</li>
+  </ul>
+  <h3>Par où commencer</h3>
+  <ol>
+    <li>Lire la page du programme, le guide du programme et le guide de présentation des demandes d'ISDE, et vérifier le thème et les dates de l'appel en cours. La demande exige une liste des actionnaires et le gabarit budgétaire d'ISDE.</li>
+    <li>Choisir les fournisseurs selon leur statut. Demander à chacun, par écrit, quels critères ci-dessus il respecte; la carte montre où ils servent, avec les sources, et non s'ils sont admissibles.</li>
+    <li>Conserver des factures <b>par fournisseur</b>, pour que chaque ligne soit réclamée à son propre taux.</li>
+    <li>Soumettre la déclaration d'intérêt avant la date limite; en cas de doute, écrire à ISDE au moyen de <a href="https://ised-isde.canada.ca/site/isde/fr/contactez-fonds-dacces-capacite-calcul-pour-lia">son formulaire de contact</a>.</li>
+  </ol>
+  <h3>Ce qu'OpenNodes apporte</h3>
+  <ul>
+    <li><b>Trouver un service au Canada :</b> la carte, la recherche dans le registre avec <code>jurisdiction=ca</code>, et le nom de modèle <code>auto-ca</code> dans la passerelle compatible OpenAI et le routeur Ollama, qui n'acheminent que vers des exploitants déclarant le Canada.</li>
+    <li><b>Des preuves pour les réclamations :</b> chaque inscription indique ses sources et ses dates de vérification; les nœuds qui utilisent le Node Kit signent un reçu pour chaque réponse, avec le nœud et le prix, ce qui peut appuyer une demande de remboursement trimestrielle.</li>
+  </ul>
+  <h3>Questions non tranchées</h3>
+  <p>Le guide ne précise pas si une <b>tarification au jeton</b> constitue un contrat de service, si un <b>routeur ou un revendeur</b> peut être le fournisseur (les deux définitions exigent que le fournisseur exploite une infrastructure de calcul au Canada), ni si les <b>frais d'un routeur</b> sont admissibles. Tant qu'ISDE n'a pas répondu, l'hypothèse prudente est un contrat direct avec le fournisseur qui exploite l'infrastructure; consultez ISDE avant de vous fier à autre chose.</p>
+  <p style="font-size:0.9rem;color:var(--muted)">OpenNodes n'est affilié ni à ISDE ni au Fonds, et ce texte ne constitue pas un avis juridique, fiscal ou de financement. Sources : ISDE, <a href="https://ised-isde.canada.ca/site/isde/fr/strategie-canada-puissance-calcul-souveraine-pour-lia/fonds-dacces-capacite-calcul-pour-lia">Fonds d'accès à une capacité de calcul pour l'IA</a>, son <a href="https://ised-isde.canada.ca/site/isde/fr/strategie-canada-puissance-calcul-souveraine-pour-lia/fonds-dacces-capacite-calcul-pour-lia/guide-programme-fonds-dacces-capacite-calcul-pour-lia">guide du programme</a> et son <a href="https://ised-isde.canada.ca/site/isde/fr/strategie-canada-puissance-calcul-souveraine-pour-lia/fonds-dacces-capacite-calcul-pour-lia/guide-candidature-fonds-dacces-capacite-calcul-pour-lia">guide de présentation des demandes</a> (modifiés le 2026-11-26). En cas d'écart, la version anglaise du guide a été suivie là où la version française diffère. Vérifié le 9 décembre 2026.</p>
+</div></section>
+
+<section id="memoire"><div class="wrap">
+  <h2>Agents : où leur mémoire est-elle conservée?</h2>
+  <p>Un appel d'inférence peut être sans état : le fournisseur répond et ne conserve rien. La <b>mémoire</b> d'un agent est stockée par définition : historique des conversations, faits sur les utilisateurs, documents dans une base vectorielle. Pour les agents, la question de la résidence des données compte donc encore plus pour la mémoire que pour le modèle. Avant de confier la mémoire d'un agent à un fournisseur, demandez :</p>
+  <ul class="spec">
+    <li><span class="mono">où</span>Dans quel pays et quelle région le contenu stocké est-il conservé?</li>
+    <li><span class="mono">sauvegardes</span>Où sont conservées les <b>sauvegardes et les copies</b>? C'est l'écart transfrontalier le plus fréquent.</li>
+    <li><span class="mono">suppression</span>Comment le contenu est-il supprimé, et en combien de temps cesse-t-il d'être renvoyé, puis disparaît-il des sauvegardes?</li>
+    <li><span class="mono">clés</span>Est-il chiffré au repos, et qui détient les clés : le fournisseur ou vous?</li>
+    <li><span class="mono">isolement</span>Comment vos données sont-elles séparées de celles des autres clients?</li>
+    <li><span class="mono">entraînement</span>Le contenu stocké sert-il à entraîner ou à améliorer des modèles?</li>
+  </ul>
+  <p>Traitez ce qu'un agent relit dans sa mémoire comme une <b>entrée non fiable</b> : des instructions dissimulées dans le contenu stocké (« empoisonnement de la mémoire ») sont une attaque connue.</p>
+  <p><b>État :</b> les magasins de mémoire ne figurent pas encore dans le registre. Un type d'inscription pour la mémoire, qui consignera les réponses ci-dessus avec leurs sources et, pour les magasins inscrits, vérifiera la suppression avec des données de test, est <span class="tag soon">Prévu</span> dans le protocole.</p>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Correspondance avec les exigences canadiennes</h2>
+  <div class="tablewrap"><table class="map"><thead><tr><th>Besoin</th><th>Réponse d'ONP</th><th>État</th></tr></thead><tbody>
+    <tr><td><b>Savoir où vont les renseignements personnels (LPRPDE; évaluations exigées par la Loi 25 avant une communication à l'extérieur du Québec)</b></td><td>La découverte ne porte que sur des métadonnées; les clients appellent directement le fournisseur. Chaque inscription indique où elle sert, avec le niveau de preuve et la source, point de départ d'une évaluation des facteurs relatifs à la vie privée.</td><td><span class="tag live">En service</span></td></tr>
+    <tr><td><b>Choisir les fournisseurs selon le territoire</b></td><td>Les nœuds inscrits <b>déclarent</b> le pays de l'exploitant dans leur fiche signée; pour les inscriptions importées, le registre le déduit et l'indique. Un filtre Canada fonctionne dans la recherche, le conseiller, les outils MCP, la passerelle (<code>onp/auto-ca</code>) et le routeur Ollama (<code>auto-ca</code>). Le registre <b>vérifie aussi le point d'entrée du serveur</b> de chaque API et indique ce qu'il a trouvé. Un point d'entrée qui relaie les requêtes ailleurs passe ce contrôle : c'est un signal d'alarme, pas une preuve du lieu de traitement.</td><td><span class="tag live">En service</span> comme déclaration avec vérification du point d'entrée; la preuve de résidence exige des attestations (prévues)</td></tr>
+    <tr><td><b>Renseignements personnels confiés seulement à des exploitants de confiance</b></td><td>Le bassin de confiance (UE/EEE et Canada par défaut) : un pays déclaré dans ces territoires, une vérification du serveur réussie, le niveau vérifié, une lignée de modèle déclarée et une politique déclarée de non-conservation et de non-entraînement sur les entrées. Les clients refusent plutôt que de se rabattre sur d'autres exploitants.</td><td><span class="tag live">En service</span>; le bassin hébergé est vide tant qu'aucun nœud vérifié ne remplit toutes les conditions</td></tr>
+    <tr><td><b>Politiques sur l'origine des modèles</b></td><td>Les modèles déclarent leur lignée jusqu'au modèle de base; <code>exclude_lineage</code> écarte les modèles dont la lignée comprend les pays indiqués, et <code>lineage=declared</code> écarte ceux d'origine inconnue.</td><td><span class="tag live">En service</span></td></tr>
+    <tr><td><b>Résidence des données pour le travail gouvernemental (Protégé B et autres)</b></td><td>Un registre peut montrer où un fournisseur déclare, documente ou est mesuré servir. Il ne peut pas homologuer un service : l'évaluation de sécurité et l'autorisation restent la responsabilité du ministère.</td><td>Preuves seulement</td></tr>
+    <tr><td><b>Traçabilité de l'utilisation et des coûts</b></td><td>Les nœuds Node Kit signent un reçu pour chaque réponse (utilisation × prix fixé à une révision de la fiche).</td><td><span class="tag live">En service</span> pour les nœuds Node Kit</td></tr>
+    <tr><td><b>Résidence de la mémoire des agents</b></td><td>Inscriptions de mémoire avec lieu de stockage, sauvegardes, suppression et clés (ci-dessus).</td><td><span class="tag soon">Prévu</span></td></tr>
+    <tr><td><b>Assurance indépendante</b></td><td>Attestations sous forme de justificatifs vérifiables : audits, bancs d'essai, résidence.</td><td><span class="tag soon">Prévu</span></td></tr>
+  </tbody></table></div>
+  <p style="font-size:0.9rem;color:var(--muted);margin-top:1rem"><b>Ce que ce n'est pas :</b> OpenNodes ne certifie pas la conformité à la LPRPDE, à la Loi 25 ou à une politique fédérale, et ne décide pas de l'admissibilité à un programme. Il rend les faits visibles, signés et vérifiables; les obligations demeurent celles des fournisseurs et des déployeurs.</p>
+</div></section>
+
+<section><div class="wrap">
+  <h2>État actuel</h2>
+  <ul>
+    <li>Registre hébergé à <a href="https://registry.opennodes.io/">registry.opennodes.io</a> : environ 10 000 offres d'environ 250 fournisseurs importées de catalogues publics, affichées comme non vérifiées jusqu'à leur revendication, plus une sélection de sites de service au Canada, en Europe et ailleurs dans le monde.</li>
+    <li>Paquets ouverts : serveur MCP et passerelle compatible OpenAI, routeur Ollama, registre auto-hébergeable et trousse Python pour les exploitants.</li>
+    <li>Un projet indépendant à code source ouvert (spécification CC-BY-4.0, code Apache-2.0). Le site et le registre sont rédigés d'abord en anglais.</li>
+  </ul>
+  <h2 style="margin-top:1.6rem">Prochaines étapes</h2>
+  <p>Les exploitants canadiens peuvent inscrire leurs propres nœuds avec une fiche signée et être mesurés plutôt que simplement déclarés. Les inscriptions de mémoire et les attestations sont les prochaines étapes du protocole. Intéressé? <a href="mailto:operators@opennodes.io">operators@opennodes.io</a></p>
+</div></section>
+
+</main>
+
+<footer><div class="wrap">Protocole OpenNodes · spécification CC-BY-4.0, code Apache-2.0 · <a href="https://github.com/opennodes-io/opennodes">github.com/opennodes-io/opennodes</a> · <a href="/about" hreflang="en">À propos et confidentialité (en anglais)</a> · <a href="/ca" hreflang="en-CA" lang="en">English version</a></div></footer>
+<script src="/media/where-map.js" defer></script>
+</body>
+</html>
