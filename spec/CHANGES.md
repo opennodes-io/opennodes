@@ -1,5 +1,26 @@
 # ONP specification changes
 
+## Reference implementation, not yet released: the Node Kit refuses what it cannot serve (onp-node 0.1.13)
+
+A test of the project's Helsinki node on 16 December found requests that failed in ways a client could not see. One clarification, no change for clients:
+
+| # | Where | Change |
+|---|---|---|
+| G1 | ONP-4 §9 (429 `rate-limited`) | Also the answer when the limit on simultaneous requests that the card declares (`capacity.max_concurrency`) is hit. `503 capacity-exhausted` is unchanged. |
+
+- `onp-node`, `server.py`:
+  - A request the engine refuses (`400`, `413`, `422`, `429`) keeps its status and the engine's message, with any `Retry-After`. Before, every engine error was a `502`, so a client's malformed request counted as the node's downtime. A body that is JSON but not an object is a `400` (it was a `500`). Problem bodies also carry `error.message`, where OpenAI clients look.
+  - In front of Ollama, a prompt over the context window is a `400 context-length-exceeded` with its size and the limit. Ollama's `/v1` cuts such a prompt to about half the window and answers `200`; its `/api/chat` refuses it when sent `truncate: false`, so the kit asks there first when a prompt might not fit. One that fits is then read from Ollama's prompt cache. A reply is capped at the room the prompt leaves, since Ollama otherwise drops half the context in mid-reply; `max_completion_tokens`, which Ollama ignores, is passed on as `max_tokens`.
+  - `[serving] max_concurrency` and `max_waiting`: a bounded queue, then `429` with `Retry-After`. Off unless set; stated on the card as `capacity.max_concurrency`.
+  - `/v1/models` entries carry price, context window, longest reply, features, quantization and serving locations.
+- `onp-node`, `config.py`: `[node] locations` passes into the card as `node.locations` (ONP-2 §3a).
+- `deploy/reference-node`: a new node gets the limits that match its Ollama settings, and its location from `LOCATION`.
+- Tests: `node-kit/tests/test_engine_limits.py`, `test_model_list.py`.
+
+### Release order
+
+onp-node 0.1.13 on PyPI; re-pin the install lines and `deploy/reference-node/node/Dockerfile` (still `0.1.8`); rebuild the reference node with the settings its README lists, and register it again.
+
 ## Draft 0.1, revision 18 — 2026-11-29: a check request before giving up on an endpoint, a stop for exhausted quotas
 
 Two gaps in revision 17, found 29 Nov.

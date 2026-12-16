@@ -158,11 +158,14 @@ def make_server() -> tuple[NodeKitServer, dict]:
     details = asyncio.run(engine_details(cfg["engine"]["base_url"], models))
     card = stable_revision(build_card(cfg, models, details), REVISION_STATE)
     warn_unverifiable(card)
-    receipts = cfg.get("receipts", {})
+    receipts, serving = cfg.get("receipts", {}), cfg.get("serving", {})
     return NodeKitServer(card, key, cfg["engine"]["base_url"], challenge_file=CHALLENGE,
                          engine_timeout_s=cfg["engine"].get("timeout_s", 300),
                          receipts_keep=receipts.get("keep", 50_000),
-                         receipts_file=receipts.get("file", "onp-receipts.jsonl") or None), cfg
+                         receipts_file=receipts.get("file", "onp-receipts.jsonl") or None,
+                         ollama=any(d.get("engine") == "ollama" for d in details.values()),
+                         max_concurrency=serving.get("max_concurrency"),
+                         max_waiting=int(serving.get("max_waiting", 8))), cfg
 
 
 def _advertise_mdns(node_id: str, public_url: str, port: int):
@@ -199,6 +202,7 @@ def cmd_serve(args):
     port = args.port or int(cfg["node"]["public_url"].rsplit(":", 1)[-1].split("/")[0])
     print(f"onp-node serving {len(server.offering_by_model)} offering(s) on port {port}")
     print(f"card: {cfg['node']['public_url'].rstrip('/')}/.well-known/open-node.json")
+    print("over-long prompts: " + ("refused by the kit (Ollama would cut them)" if server.ollama else "left to the engine"), flush=True)
     zc = _advertise_mdns(cfg["node"]["id"], cfg["node"]["public_url"], port) if args.mdns else None
     try:
         web.run_app(server.build_app(), host=args.host, port=port, print=None)
