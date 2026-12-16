@@ -18,6 +18,9 @@ country = "DE"                  # the operator's country, as you declare it (reg
 # so registries can check where they are instead of the CDN edge (ONP-2 §4). Each must answer
 # for the API's host name directly, with a publicly trusted certificate.
 # origin_addresses = ["203.0.113.10"]
+# Where requests are processed, one entry per site (ONP-2 §3a), as specific as you can state it:
+# a country ("FI") or a subdivision ("CA-QC"). Shown on the card and in /v1/models.
+# locations = [{{ region = "FI", site = "Helsinki" }}]
 
 [engine]
 # vLLM / TGI / Ollama all expose an OpenAI-compatible /v1
@@ -29,8 +32,14 @@ base_url = "{engine_base}"
 # timeout_s = 300
 
 [serving]
+# context_window must not exceed what the engine serves (Ollama: OLLAMA_CONTEXT_LENGTH).
 context_window = 8192
 max_output_tokens = 4096
+# Optional: how many requests the engine answers at once (Ollama: OLLAMA_NUM_PARALLEL). `max_waiting`
+# more wait in line (default 8) and the rest get a 429 with Retry-After, instead of an endless queue.
+# Leave room for 8 at once beside your own traffic: registries test a node with that many.
+# max_concurrency = 2
+# max_waiting = 8
 
 [pricing]
 currency = "USD"
@@ -188,6 +197,29 @@ def origin_addresses(node: dict) -> dict:
     return {"origin_addresses": origins} if origins else {}
 
 
+def locations_for(node: dict) -> dict:
+    """`node.locations` from [node] locations: the sites that process requests (ONP-2 §3a), `claimed`
+    unless the entry names its evidence."""
+    sites = node.get("locations") or []
+    for site in sites:
+        if not re.fullmatch(r"[A-Z]{2}(-[A-Z0-9]{1,3})?", str(site.get("region", ""))):
+            raise SystemExit('[node] locations: each entry needs a region, a country code such as "FI" or a '
+                             'subdivision such as "CA-QC"')
+    # `checked` may arrive as a TOML date
+    return {"locations": [{"basis": "claimed", **{k: str(v) if isinstance(v, datetime.date) else v for k, v in site.items()}}
+                          for site in sites]} if sites else {}
+
+
+def concurrency_for(serving: dict) -> dict:
+    """`capacity.max_concurrency` from [serving] max_concurrency: the limit the kit enforces."""
+    limit = serving.get("max_concurrency")
+    if limit is None:
+        return {}
+    if not isinstance(limit, int) or limit < 1:
+        raise SystemExit("[serving] max_concurrency must be a whole number of at least 1")
+    return {"capacity": {"max_concurrency": limit}}
+
+
 def build_card(cfg: dict, model_ids: list[str], details: dict | None = None) -> dict:
     node, serving, pricing = cfg["node"], cfg.get("serving", {}), cfg.get("pricing", {})
     data_policy = cfg.get("data_policy", {})
@@ -218,6 +250,7 @@ def build_card(cfg: dict, model_ids: list[str], details: dict | None = None) -> 
             "modality": "text",
             "model": model,
             "serving": model_serving,
+            **concurrency_for(serving),
             "binding": {"profile": "onp.openai.chat/v1", "model_id": model_id},
             "pricing": {
                 "currency": pricing.get("currency", "USD"),
@@ -241,6 +274,7 @@ def build_card(cfg: dict, model_ids: list[str], details: dict | None = None) -> 
             "description": node.get("description", "Served via the OpenNodes Node Kit."),
             "operator": {"name": node.get("operator_name", node["name"]),
                          **({"country": node["country"]} if node.get("country") else {})},
+            **locations_for(node),
         },
         "endpoints": {"openai": f"{public}/v1", "health": f"{public}/onp/health", **origin_addresses(node)},
         "offerings": offerings,

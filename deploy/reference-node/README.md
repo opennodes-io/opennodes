@@ -26,3 +26,4 @@ A small, always-on OpenNodes node on its own server: Ollama serving one model, t
 - Logs: `docker compose logs -f node`
 - Change the model: set `MODEL` in `.env`, remove `node/data/onp-node.toml` so the card is regenerated, `docker compose up -d --build`, then register again.
 - The signing key and card revision live in `node/data/`; keep that directory across rebuilds.
+- `node/data/onp-node.toml` is written once, at the first start. To give an older node the limits a new one gets, add `max_concurrency = 2` under `[serving]` and `locations = [{ region = "FI" }]` under `[node]`, name the weights (see *Several models*), then rebuild and register again: the card changes.
