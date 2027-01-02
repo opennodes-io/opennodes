@@ -19,7 +19,7 @@ Draft 0.1 stays at revision 18. Released as onp-node 0.1.13 (PR #52); core, cli,
 
 ### Release order
 
-onp-node 0.1.13 on PyPI; re-pin the install lines and `deploy/reference-node/node/Dockerfile` (still `0.1.8`); rebuild the reference node with the settings its README lists, and register it again.
+onp-node 0.1.13 on PyPI (published 2 January 2027); the install lines and both node images (`deploy/reference-node/node/Dockerfile`, `deploy/registry/demo-node/Dockerfile`) are pinned to it; rebuild the reference node with the settings its README lists, and register it again.
 
 ## Draft 0.1, revision 18 — 2026-11-29: a check request before giving up on an endpoint, a stop for exhausted quotas
 
