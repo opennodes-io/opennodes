@@ -1,6 +1,6 @@
 {
   "name": "@opennodes/ollama-router",
-  "version": "0.1.30",
+  "version": "0.1.31",
   "description": "OpenNodes for Ollama: one Ollama-compatible endpoint across your local models, LAN machines (auto-discovered), and verified public nodes from the OpenNodes registry — with advisor routing (auto, auto-cheap, auto-private) and signed receipts for public calls",
   "license": "Apache-2.0",
   "type": "module",

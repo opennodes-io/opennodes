@@ -172,6 +172,22 @@ export function capabilitiesToSupports(caps = []) {
   return [...s];
 }
 
+/**
+ * Does this model run on another host (Ollama's cloud) although an Ollama server lists it as its own?
+ * `tag` is its /api/tags entry, `show` its /api/show answer: either may name the remote. The name is
+ * the backstop when they do not: Ollama itself sends `<model>:cloud` and `<model>:<tag>-cloud` to its cloud.
+ */
+export function isOllamaCloudModel(tag = {}, show = {}) {
+  if (tag.remote_host || tag.remote_model || show.remote_host || show.remote_model) return true;
+  return /:(?:[^/:]*-)?cloud$/i.test(String(tag.name ?? tag.model ?? ''));
+}
+
+/**
+ * Text in a native Ollama request that its OpenAI translation drops, so PII detection, which reads the
+ * translation, has not seen it.
+ */
+export const hasUnscannedText = (body = {}) => Boolean(body.suffix || body.context || body.template || body.messages?.some((m) => m?.thinking));
+
 /** "8.0B" / "70B" / "1.5B" / "400M" -> number of billions. */
 export function parseParamsB(s) {
   if (!s) return null;
