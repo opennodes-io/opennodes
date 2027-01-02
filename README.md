@@ -44,6 +44,7 @@ MCP standardized how AI applications reach *tools*; the OpenAI API shape standar
 - [01 — Protocol & standards landscape](docs/01-protocol-landscape.md) — MCP + Registry, WebMCP, A2A, AGNTCY, ANP, NANDA, OpenAI-compatible APIs, DIDs/VCs, x402, UCAN, model cards, MLPerf; full gap analysis.
 - [02 — Market landscape & demand evidence](docs/02-market-landscape.md) — OpenRouter, HF Inference Providers, gateways, DePIN/decentralized compute, OS-level AI runtimes, payment rails; viability assessment.
 - [05 — OpenNodes and European digital sovereignty](docs/05-eu-sovereignty-brief.md) — one-page brief: no middlebox, EU-declared operator filter with a server-front check, signed self-descriptions and receipts, mapped to GDPR, the AI Act and the Data Act ([web version](https://opennodes.io/eu)).
+- [06 — OpenNodes for Canada](docs/06-canada-brief.md) ([français](docs/06-canada-brief.fr.md)) — one-page brief: where models are served in Canada with evidence levels, a plain-language guide to the AI Compute Access Fund, and what to ask about where an agent's memory is stored ([web version](https://opennodes.io/ca)).
 - [04 — Universal AI client landscape](docs/04-universal-client-landscape.md) — AI browsers, branded assistants, neutral/BYOK clients, multi-homing data, distribution economics; assessment of the "primary access point" client idea.
 
 ### Specification suite
