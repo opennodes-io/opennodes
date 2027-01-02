@@ -19,7 +19,21 @@ Requires Python ≥3.11. Dependencies: `aiohttp`, `cryptography`.
   prompt text — and the newest 50,000 stay retrievable by id, also after a restart
   (`[receipts] file` / `keep` in `onp-node.toml`; `file = ""` keeps them in memory only; the
   file grows ~0.8 KB per request, rotate it like any log). Plain OpenAI traffic without ONP headers
-  passes untouched (NK-INV-02) — existing engine users are unaffected.
+  passes untouched (NK-INV-02) — existing engine users are unaffected — with the limits below.
+  - **Errors name whose fault it is.** A request the engine refuses (400, 413, 422, 429) comes back
+    with that status and the engine's message; any other engine error is a 502.
+  - **Over-long prompts are refused, not cut.** Ollama's `/v1` drops part of a prompt that exceeds the
+    context window and answers as if nothing happened. In front of Ollama the kit has it count a
+    prompt that might not fit, and answers 400 `context-length-exceeded` with the size and the limit.
+    A reply is capped at the room the prompt leaves, so that Ollama doesn't drop the start of the
+    conversation halfway through; it then ends with `finish_reason: "length"`. The kit also passes on
+    `max_completion_tokens`, which Ollama ignores, as `max_tokens`.
+  - **A bounded queue**, if you set `[serving] max_concurrency`: that many requests run at once,
+    `max_waiting` more wait (default 8), and the rest get a 429 with `Retry-After`. Set it to what the
+    engine runs in parallel (`OLLAMA_NUM_PARALLEL`). Keep `max_waiting` at 8 or more: registries test
+    a node with 8 requests at once, beside whatever else it is serving.
+  - **`/v1/models` says what marketplaces ask for**: price, context window, longest reply, features,
+    quantization and, with `[node] locations`, where it is served (OpenRouter's model document, 2.4).
 - **`onp-node check`** — client-side Stage A self-test (card, signature, health,
   models agreement, blind invocation with usage + receipt); `register` refuses to submit
   while it fails (NK-REG-04, `--force` overrides).
@@ -43,7 +57,7 @@ python -m venv .venv
 ## Real deployment (e.g. Ollama on this machine)
 
 ```
-pipx install onp-node==0.1.12    # from PyPI; from a checkout: pipx install ./node-kit
+pipx install onp-node==0.1.13    # from PyPI; from a checkout: pipx install ./node-kit
 onp-node init --engine http://127.0.0.1:11434/v1 --id org.example.ai --public-url https://ai.example.org
 # The node id must be the reverse of the host that serves it (ai.example.org -> org.example.ai, or a
 # name below it such as org.example.ai.box): registries accept a card only from a host that controls the id.
@@ -88,7 +102,7 @@ request, and needs a signed card (the kit signs it) and identity references the 
 If you operate a production API and won't put a proxy in its path, list it with a static card instead. The kit signs the card once; you host two JSON files on your domain; the registry probes your real API with a key you provide.
 
 ```
-pipx install onp-node==0.1.12
+pipx install onp-node==0.1.13
 onp-node init --engine https://api.example.com/v1 --id com.example.ai --public-url https://ai.example.com   # ONP_ENGINE_KEY=<key> if /models needs one
 # edit onp-node.toml: pricing (per MTok), schemes = ["prepaid"], data_policy, optional [hardware]
 onp-node card --signup https://console.example.com/keys --out well-known
@@ -108,7 +122,7 @@ ONP_PROBE_KEY=<a key with a small quota> onp-node register https://registry.open
 
 ## MVP shortcuts (vs REQ-003)
 
-- Prepaid API-key management (`onp-node keys`), free-tier rate limiting, probe-allowance
+- Prepaid API-key management (`onp-node keys`), per-client rate limits, probe-allowance
   accounting, Prometheus metrics, status UI: not yet built (NK-PAY-02/03, NK-INV-04, NK-REG-05).
 - Engine adapters beyond the OpenAI-compatible surface (Ollama `/api/tags` fallback,
   TGI `/info` details, capability probing for tool_calls/vision) are minimal: models come

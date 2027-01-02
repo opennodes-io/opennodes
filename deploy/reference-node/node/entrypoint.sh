@@ -13,6 +13,9 @@ if [ ! -f onp-node.toml ]; then
 accelerators = [{ type = "${HW_TYPE:-CPU (AMD EPYC, 2 vCPU)}", count = ${HW_COUNT:-1} }]
 EOF
   sed -i "s|^country = .*|country = \"${COUNTRY:-DE}\"|" onp-node.toml
+  # What Ollama runs in parallel here (OLLAMA_NUM_PARALLEL); 8 more may wait, the kit's default.
+  sed -i "s|^# max_concurrency = .*|max_concurrency = 2|" onp-node.toml
+  if [ -n "$LOCATION" ]; then sed -i "s|^# locations = .*|locations = [{ region = \"$LOCATION\" }]|" onp-node.toml; fi
   if [ -n "$DESCRIPTION" ]; then sed -i "s|^\[node\]|[node]\ndescription = \"$DESCRIPTION\"|" onp-node.toml; fi
 fi
 exec onp-node serve --host 0.0.0.0 --port 8800

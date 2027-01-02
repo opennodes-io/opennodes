@@ -81,7 +81,7 @@ Nodes, gateways and registries report errors as RFC 9457 problem details (`appli
 | 409 | `price_changed` | The pinned `ONP-Card-Revision` was superseded with different pricing (§2) | Re-fetch, re-apply spend policy (§7), retry or surface |
 | 402 | — | Payment required under the x402 flow (ONP-5 §2.1) | Pay per the 402 requirements |
 | 403 | `policy-refused` | The node or gateway refuses by policy (data policy, region, tier, entitlement); `detail` names the rule | Do not retry the same offering; profiles MAY register more specific names |
-| 429 | `rate-limited` | A rate limit or quota declared in `capacity.rate_limits` (ONP-2 §5), or a registry limit, was hit | Back off. Responses SHOULD carry `Retry-After` and SHOULD carry the IETF `RateLimit` / `RateLimit-Policy` header fields |
+| 429 | `rate-limited` | A rate limit or quota declared in `capacity.rate_limits`, or the limit on simultaneous requests in `capacity.max_concurrency` (ONP-2 §5), or a registry limit, was hit | Back off. Responses SHOULD carry `Retry-After` and SHOULD carry the IETF `RateLimit` / `RateLimit-Policy` header fields |
 | 503 | `capacity-exhausted` | Temporarily out of capacity | Honour `Retry-After` if present; MAY fall back to another conforming offering (§8) |
 
 A gateway that falls back after a 429 or 503 MUST stay within the caller's policy: same or stricter trust tier, data policy and region. A fallback that weakens any of them is a policy violation, not a recovery.
