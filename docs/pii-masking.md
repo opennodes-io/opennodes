@@ -65,10 +65,13 @@ Library use: `startGateway({ maskPii, piiService, piiLlm, piiDetector })`, `star
 `new OnpClient({ policy: { mask_pii }, piiDetector })`.
 
 - What is masked: gateway chat completions and embeddings; `onp invoke`; the router's `/api/chat`,
-  `/api/generate` and `/v1/chat/completions` to public offerings. Answers, streamed or whole, get the
+  `/api/generate` and `/v1/chat/completions` to public offerings and to Ollama cloud models. Answers, streamed or whole, get the
   values back (in the router's Ollama routes too, after translation).
 - Models on the user's own machine or LAN (the gateway's local Ollama embedders, the router's local and LAN
-  models) are never masked: their data reaches no operator.
+  models) are never masked: their data reaches no operator. An Ollama cloud model (`kimi-k3:cloud`) is not one
+  of them: the router masks it like an open-pool offering, although your own Ollama lists it.
+- The model named in `--pii-llm` reads the text before it is masked, so it must run on your machine: never
+  name a `:cloud` model there.
 - Fail closed: if a detector fails, the request is not sent to that offering (a `policy` refusal, HTTP 403
   when every candidate is refused); the next candidate is tried, and a trusted or local one needs no masking.
 - Images, audio, files and token-array inputs cannot be masked: with masking on they are not sent to an

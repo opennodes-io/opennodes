@@ -3,6 +3,7 @@
 //   lan    : other machines (plain Ollama servers or ONP nodes) the user added (--peer), or found by
 //            mDNS (--mdns) and pinned by card key (--pin). Only pinned peers are the user's own network.
 //   public : OpenNodes registry offerings (verified providers, pinned prices, signed receipts)
+// plus cloud: models an Ollama server lists but runs on ollama.com. Hosted, so never 'local': used only by name.
 // Routes: Ollama native API (/api/*) with streaming translation, OpenAI /v1, and advisor
 // models auto | auto-cheap | auto-fast | auto-quality | auto-private (this machine and pinned peers) | auto-eu.
 // Access (src/access.js): the router API needs the token; local apps may use the model routes without it.
@@ -22,7 +23,7 @@ import { OnpClient } from '@opennodes/cli';
 import { Reputation } from '@opennodes/cli/src/reputation.js';
 import {
   ollamaChatToOpenAI, ollamaGenerateToOpenAI, parseSse, parseNdjson, OllamaChunker,
-  capabilitiesToSupports, parseParamsB, contextFromModelInfo,
+  capabilitiesToSupports, parseParamsB, contextFromModelInfo, isOllamaCloudModel, hasUnscannedText,
 } from './translate.js';
 import { probePeer, browseMdns, normalizePin } from './discovery.js';
 import { accessPolicy, newToken, isLoopbackBind } from './access.js';
@@ -55,7 +56,7 @@ export async function startOllamaRouter({
   localTtlMs = LOCAL_TTL,     // how long local and LAN catalogs (and LAN cards, re-checked against the pins) are reused
   log = console.log,
   // PII masking (docs/pii-masking.md): 'open' (default; ONP_MASK_PII) masks requests to open-pool public
-  // offerings, 'all' every public one, 'off' none; local and LAN models never. Detection: the rules,
+  // offerings and Ollama cloud models, 'all' every hosted one, 'off' none; local and LAN models never. Detection: the rules,
   // plus a local Presidio service (piiService, ONP_PII_SERVICE) and a local model (piiLlm, ONP_PII_LLM).
   maskPii = null, piiService = null, piiLlm = null, piiDetector = null,
 } = {}) {
@@ -86,8 +87,9 @@ export async function startOllamaRouter({
 
   // Your own Ollama is 'local'. A plain Ollama server on the LAN has no card or key, so it is never
   // pinned: it declares no data policy (unknown), and it is not used for auto-private, auto-eu or sensitive.
-  async function ollamaEntries(origin, tier, prefix, peer = null) {
-    const own = tier === 'local';
+  // Either can list Ollama cloud models beside its own: those get tier 'cloud', with no `local` or `lan`
+  // mark, no price and no data policy (all unknown here), so nothing reads them as free, private or trusted.
+  async function ollamaEntries(origin, serverTier, prefix, peer = null) {
     const res = await fetch(`${origin}/api/tags`, { signal: AbortSignal.timeout(5_000) });
     if (!res.ok) throw new Error(`${origin}/api/tags -> ${res.status}`);
     const { models = [] } = await res.json();
@@ -98,20 +100,24 @@ export async function startOllamaRouter({
         if (r.ok) show = await r.json();
       } catch { /* details optional */ }
       const params = parseParamsB(m.details?.parameter_size);
+      const cloud = isOllamaCloudModel(m, show);
+      const tier = cloud ? 'cloud' : serverTier;
+      const own = tier === 'local';
       return {
         name: prefix ? `${prefix}/${m.name}` : m.name, tier, kind: 'ollama', origin, upstreamModel: m.name,
         tag: m, show,
         offering: {
-          node_id: tier === 'local' ? 'local' : prefix.slice(4), offering_id: m.name, tier, source: tier,
+          node_id: own ? 'local' : prefix ? prefix.slice(4) : 'ollama-cloud', offering_id: m.name, tier, source: tier,
           card_revision: 'local', modality: m.details?.families?.includes('clip') || m.details?.families?.includes('mllama') ? 'multimodal' : 'text',
           model: { name: m.name, artifact: `ollama:${m.name}`, family: m.details?.family, params_b: params, quantization: m.details?.quantization_level },
           serving: { context_window: contextFromModelInfo(show.model_info) ?? 8192, supports: capabilitiesToSupports(show.capabilities), languages: [] },
           binding: { profile: 'ollama/v1', model_id: m.name },
-          pricing: { currency: 'USD', input_per_mtok: 0, output_per_mtok: 0, schemes: ['free'] },
+          ...(cloud ? {} : { pricing: { currency: 'USD', input_per_mtok: 0, output_per_mtok: 0, schemes: ['free'] } }),
           ...(own ? { data_policy: { retention: 'none', training_on_inputs: false, region_pinning: [] } } : {}),
           observed: { probe_success: 1, probes: 0, ttft_ms: null, tps: null, availability: null },
           endpoints: { openai: `${origin}/v1` },
-          ...(own ? { local: { run: `ollama run ${m.name}` } } : { lan: { pinned: false, key: null, source: peer?.source ?? 'added' } }),
+          ...(own ? { local: { run: `ollama run ${m.name}` } } : {}),
+          ...(tier === 'lan' ? { lan: { pinned: false, key: null, source: peer?.source ?? 'added' } } : {}),
         },
       };
     }));
@@ -237,7 +243,10 @@ export async function startOllamaRouter({
       const text = prompt ?? lastUserText(messages);
       const features = extractFeatures(text, { messages: prompt ? [] : messages.slice(0, -1), est_output_tokens: maxTokens, request });
       // auto-private: this machine and LAN peers pinned by card key; a peer added by address alone is not enough
-      const candidates = preset === 'private' ? (await localEntries()).filter((e) => onOwnNetwork(e.offering)) : await catalog();
+      // No preset picks an Ollama cloud model: its price, data policy and country are unknown here, so it is used only by name.
+      const known = preset === 'private' ? await localEntries() : await catalog();
+      const candidates = known.filter((e) => e.tier !== 'cloud' && (preset !== 'private' || onOwnNetwork(e.offering)));
+      const leftOutCloud = known.filter((e) => e.tier === 'cloud').length;
       // Automatic routing leaves out offerings that declare `logged` retention unless --allow-logged (core autoRoutable).
       const pool = candidates.filter((e) => autoRoutable(e.offering, pol));
       const leftOut = candidates.length - pool.length;
@@ -248,14 +257,14 @@ export async function startOllamaRouter({
       });
       const byKey = new Map(pool.map((e) => [`${e.offering.node_id}/${e.offering.offering_id}`, e]));
       const chosen = result.recommendations.map((r) => byKey.get(r.offering)).filter(Boolean);
-      lastAdvice = { model: name, features, ...(sensitive ? { sensitive: true, trusted_view: trusted } : {}), ...(leftOut ? { left_out_logged: leftOut } : {}), recommendations: result.recommendations.map((r) => { const seen = reputation.describe(r.offering); return { offering: r.offering, tier: r.tier, score: r.score, reasons: seen ? [...r.reasons, seen] : r.reasons }; }) };
+      lastAdvice = { model: name, features, ...(sensitive ? { sensitive: true, trusted_view: trusted } : {}), ...(leftOut ? { left_out_logged: leftOut } : {}), ...(leftOutCloud ? { left_out_cloud: leftOutCloud } : {}), recommendations: result.recommendations.map((r) => { const seen = reputation.describe(r.offering); return { offering: r.offering, tier: r.tier, score: r.score, reasons: seen ? [...r.reasons, seen] : r.reasons }; }) };
       return chosen;
     }
     const all = await catalog();
     const exact = all.find((e) => e.name === name) ?? all.find((e) => e.name === `${name}:latest`);
     if (exact) return [exact];
     // A bare model name not present locally: fall through to a LAN copy of the same model.
-    const lanCopy = all.find((e) => e.tier === 'lan' && e.kind === 'ollama' && (e.upstreamModel === name || e.upstreamModel === `${name}:latest`));
+    const lanCopy = all.find((e) => e.name.startsWith('lan/') && e.kind === 'ollama' && (e.upstreamModel === name || e.upstreamModel === `${name}:latest`));
     return lanCopy ? [lanCopy] : [];
   }
 
@@ -286,10 +295,11 @@ export async function startOllamaRouter({
     return receipt;
   }
 
+  // Cost: from the receipt for a public call, unknown (null) for an Ollama cloud model, 0 on your own network.
   function record(entry, requested, receipt, latencyMs, extra = {}) {
     const row = {
       ts: new Date().toISOString(), model: requested, tier: entry.tier, offering: entry.name,
-      receipt_id: receipt?.receipt_id ?? null, cost: entry.tier === 'public' ? (receipt?.amount.value ?? null) : 0,
+      receipt_id: receipt?.receipt_id ?? null, cost: entry.tier === 'public' || entry.tier === 'cloud' ? (receipt?.amount.value ?? null) : 0,
       currency: receipt?.amount.currency ?? 'USD', usage: receipt?.usage ?? extra.usage ?? null, latency_ms: latencyMs,
       ...(extra.pii_masked ? { pii_masked: extra.pii_masked } : {}),   // types and counts only
     };
@@ -372,8 +382,22 @@ export async function startOllamaRouter({
     return { done: true, ...(stream ? { first_ms: firstMs } : {}) };
   }
 
+  /**
+   * Ollama-native request to an Ollama server. An Ollama cloud model is hosted, so it is masked like a
+   * public offering: when there is something to mask, the request takes the server's OpenAI route (viaOnp);
+   * when there is not, it goes as it is, unless it holds text the detection has not seen.
+   */
+  async function toOllama(entry, body, res, requested, mode, pii) {
+    const path = mode === 'chat' ? '/api/chat' : '/api/generate';
+    if (entry.tier !== 'cloud') return viaOllama(entry, body, res, requested, path);
+    const { masked, refused } = await pii(entry);
+    if (refused) return refused;
+    if (masked && (masked.vault.size || hasUnscannedText(body))) return viaOnp(entry, body, res, requested, mode, pii);
+    return viaOllama(entry, body, res, requested, path, masked);
+  }
+
   /** Ollama-native request passed through to an Ollama server (local or LAN), model name rewritten. */
-  async function viaOllama(entry, body, res, requested, path) {
+  async function viaOllama(entry, body, res, requested, path, masked = null) {
     const t0 = performance.now();
     const upstream = await fetch(`${entry.origin}${path}`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
@@ -383,7 +407,7 @@ export async function startOllamaRouter({
     if (!upstream.ok) return { failed: `upstream ${upstream.status}: ${(await upstream.text()).slice(0, 200)}` };
     let usage = null;
     if (body.stream !== false) {
-      res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+      res.writeHead(200, { 'content-type': 'application/x-ndjson', ...piiMaskedHeader(masked) });
       for await (const obj of parseNdjson(upstream.body)) {
         if (obj.done) usage = { prompt_tokens: obj.prompt_eval_count ?? 0, completion_tokens: obj.eval_count ?? 0 };
         res.write(JSON.stringify({ ...obj, model: requested }) + '\n');
@@ -392,9 +416,9 @@ export async function startOllamaRouter({
     } else {
       const obj = await upstream.json();
       usage = { prompt_tokens: obj.prompt_eval_count ?? 0, completion_tokens: obj.eval_count ?? 0 };
-      sendJson(res, 200, { ...obj, model: requested });
+      sendJson(res, 200, { ...obj, model: requested }, piiMaskedHeader(masked));
     }
-    record(entry, requested, null, Math.round(performance.now() - t0), { usage });
+    record(entry, requested, null, Math.round(performance.now() - t0), { usage, pii_masked: masked?.counts });
     return { done: true, ...(body.stream !== false ? { first_ms: firstMs } : {}) };
   }
 
@@ -502,7 +526,7 @@ export async function startOllamaRouter({
       const candidates = await resolve(body.model, { messages: body.messages, maxTokens: body.options?.num_predict, request: { tools: body.tools, json: Boolean(body.format) }, sensitive });
       await dispatch(res, body.model, candidates, async (entry) => {
         const over = checkBudget(entry, body); if (over) return { failed: over, policy: true };
-        return entry.kind === 'ollama' ? viaOllama(entry, body, res, body.model, '/api/chat') : viaOnp(entry, body, res, body.model, 'chat', pii);
+        return entry.kind === 'ollama' ? toOllama(entry, body, res, body.model, 'chat', pii) : viaOnp(entry, body, res, body.model, 'chat', pii);
       }, { sensitive });
     }],
 
@@ -514,7 +538,7 @@ export async function startOllamaRouter({
       const candidates = await resolve(body.model, { prompt: body.prompt ?? '', maxTokens: body.options?.num_predict, request: { tools: [], json: Boolean(body.format) }, sensitive });
       await dispatch(res, body.model, candidates, async (entry) => {
         const over = checkBudget(entry, body); if (over) return { failed: over, policy: true };
-        return entry.kind === 'ollama' ? viaOllama(entry, body, res, body.model, '/api/generate') : viaOnp(entry, body, res, body.model, 'generate', pii);
+        return entry.kind === 'ollama' ? toOllama(entry, body, res, body.model, 'generate', pii) : viaOnp(entry, body, res, body.model, 'generate', pii);
       }, { sensitive });
     }],
 
@@ -543,11 +567,11 @@ export async function startOllamaRouter({
       try { pii = piiFor(req, () => forwarded); } catch (err) { return oerr(res, 400, err.message); }
       await dispatch(res, body.model, candidates, async (entry) => {
         const over = checkBudget(entry, body); if (over) return { failed: over, policy: true };
-        const { masked = null, refused } = entry.kind === 'ollama' ? {} : await pii(entry);   // your own Ollama servers: never masked
+        const { masked = null, refused } = entry.kind === 'ollama' && entry.tier !== 'cloud' ? {} : await pii(entry);   // models on your own Ollama servers: never masked
         if (refused) return refused;
         const t0 = performance.now();
         const upstream = entry.kind === 'ollama'
-          ? await fetch(`${entry.origin}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...forwarded, model: entry.upstreamModel }), signal: AbortSignal.timeout(600_000) })
+          ? await fetch(`${entry.origin}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...(masked?.body ?? forwarded), model: entry.upstreamModel }), signal: AbortSignal.timeout(600_000) })
           : await onpFetch(entry, masked?.body ?? forwarded);
         const firstMs = Math.round(performance.now() - t0);
         if (!upstream.ok) return { failed: `upstream ${upstream.status}` };
