@@ -62,11 +62,11 @@ test('curated seed: /v0/locations by country, evidence, status, model and lineag
   assert.ok(ca.sites.every((s) => s.country === 'CA'));
   const bedrock = ca.sites.find((s) => s.node_id === 'import.seed.ca.aws-bedrock' && s.region === 'CA-QC');
   assert.equal(bedrock.basis, 'documented');
-  assert.ok(bedrock.models.some((m) => m.name === 'Claude 3 Haiku'));
+  assert.ok(bedrock.models.some((m) => m.name === 'Mistral Large'));
   const calgary = ca.sites.find((s) => s.node_id === 'import.seed.ca.aws-bedrock' && s.region === 'CA-AB');
   assert.deepEqual(calgary.models, []);                       // a site with no in-region model
   const telus = ca.sites.filter((s) => s.provider === 'TELUS Sovereign AI Factory');
-  assert.equal(telus.length, 3);                              // site-only seed entry, no card
+  assert.equal(telus.length, 4);                              // site-only seed entry, no card
   assert.equal(telus[0].source, 'seed');
   assert.match(telus[0].models_note, /not published/);
   assert.ok(!ca.sites.some((s) => s.region === 'US'));        // Cohere's US API site is not in Canada
@@ -75,7 +75,7 @@ test('curated seed: /v0/locations by country, evidence, status, model and lineag
   assert.ok(live.sites.length >= 3 && live.sites.every((s) => s.status === 'planned'));
   const documented = await get(registry.origin, '/v0/locations?country=CA&basis=documented');
   assert.ok(documented.sites.every((s) => ['documented', 'measured', 'attested'].includes(s.basis)));
-  assert.ok(!documented.sites.some((s) => s.provider.startsWith('Azure')));   // Azure is claimed
+  assert.ok(!documented.sites.some((s) => s.provider.startsWith('Cerebras'))); // Cerebras is claimed
 
   const qwen = (r) => r.sites.flatMap((s) => s.models).filter((m) => /qwen/i.test(m.name));
   assert.ok(qwen(ca).length > 0);
@@ -88,7 +88,7 @@ test('curated seed: /v0/locations by country, evidence, status, model and lineag
   const csv = await (await fetch(`${registry.origin}/v0/locations?country=CA&format=csv`)).text();
   const lines = csv.trim().split('\n');
   assert.match(lines[0], /^country,region,site,status,basis,provider/);
-  assert.ok(lines.some((l) => l.includes('Claude 3 Haiku')));
+  assert.ok(lines.some((l) => l.includes('Mistral Large')));
   assert.ok(lines.some((l) => l.includes('TELUS') && l.includes('not published')));
 });
 
@@ -158,7 +158,8 @@ test('search: region= covers serving sites; location_basis= and exclude_lineage=
   assert.ok((await get(registry.origin, '/v0/locations?region=EU')).sites.some((s) => s.country === 'DE'));
 
   const documented = (await get(registry.origin, '/v0/offerings?region=CA&location_basis=documented&limit=200')).offerings;
-  assert.ok(documented.length > 0 && !documented.some((o) => o.node_id === 'import.seed.ca.azure-openai'));
+  assert.ok(documented.some((o) => o.node_id === 'import.seed.ca.azure-openai'));     // Microsoft's region tables
+  assert.ok(!documented.some((o) => o.node_id === 'import.seed.ca.spur'));            // own undated pages: claimed
 
   const all = (await get(registry.origin, '/v0/offerings?limit=200')).offerings;
   const noCn = (await get(registry.origin, '/v0/offerings?exclude_lineage=cn&limit=200')).offerings;
@@ -256,7 +257,7 @@ test('/v0/locations: near + within_km, GeoJSON (RFC 7946 order), and the map set
   assert.ok(near.sites.every((s, i) => i === 0 || near.sites[i - 1].distance_km <= s.distance_km));
   assert.ok(!near.sites.some((s) => s.geo.precision === 'country'));          // ThinkOn's "CA" is not 0 km away
   const sorted = await get(registry.origin, '/v0/locations?country=CA&near=49.28,-123.12');
-  assert.equal(sorted.sites[0].site, 'Vancouver');
+  assert.match(sorted.sites[0].site, /^Vancouver/);                       // TELUS lists two Vancouver sites
   assert.equal((await fetch(`${registry.origin}/v0/locations?near=north`)).status, 400);
   assert.equal((await fetch(`${registry.origin}/v0/locations?within_km=50`)).status, 400);
 
@@ -268,7 +269,7 @@ test('/v0/locations: near + within_km, GeoJSON (RFC 7946 order), and the map set
   const mtl = fc.features.find((f) => f.properties.provider.startsWith('Amazon Bedrock') && f.properties.region === 'CA-QC');
   assert.deepEqual(mtl.geometry, { type: 'Point', coordinates: [-73.5674, 45.5019] });   // [lon, lat]
   assert.equal(mtl.properties.precision, 'city');
-  assert.match(mtl.properties.models, /Claude 3 Haiku; /);
+  assert.match(mtl.properties.models, /Mistral Large; /);
   const thinkon = fc.features.find((f) => f.properties.provider === 'ThinkOn');
   assert.deepEqual([thinkon.properties.precision, thinkon.properties.derived], ['country', true]);
 
