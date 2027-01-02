@@ -1,6 +1,6 @@
 # 06 — OpenNodes pour le Canada (résumé d'une page)
 
-*Décembre 2026. Version Web : https://opennodes.io/ca/fr · English version: [06-canada-brief.md](06-canada-brief.md)*
+*Décembre 2026; état de l'appel mis à jour le 2 janvier 2027. Version Web : https://opennodes.io/ca/fr · English version: [06-canada-brief.md](06-canada-brief.md)*
 
 ## En un paragraphe
 
@@ -16,11 +16,11 @@ Une sélection de sites de service au Canada (régions des grands fournisseurs i
 
 ## Fonds d'accès à une capacité de calcul pour l'IA : l'essentiel
 
-D'après le guide du programme d'ISDE (modifié le 26 novembre 2026; le guide prévaut) :
+D'après le guide du programme d'ISDE (version du 26 novembre 2026; le guide prévaut) :
 
 - **Jusqu'à 80 %** des coûts admissibles auprès d'un fournisseur de capacité de calcul **souveraine** (infrastructure, traitement et stockage des données au Canada; constitué au Canada; de propriété canadienne; gouvernance et pouvoir décisionnel au Canada); **jusqu'à 50 %** auprès d'un fournisseur de capacité de calcul **basée au Canada** (les trois premiers critères); **rien** pour la capacité de calcul hors du Canada. Le taux suit le fournisseur; on peut combiner des fournisseurs; l'aide gouvernementale totale est plafonnée à 100 % des coûts admissibles.
 - Demandeurs : organisations au Canada de moins de 500 ÉTP qui développent des produits d'IA (la section 1.2 du guide donne tous les critères). L'inférence est admissible. Projets de 100 000 $ à 5 M$ se terminant au plus tard le 31 mars 2030; une demande par numéro d'entreprise.
-- Appel en cours : sciences de la santé et de la vie. Déclaration d'intérêt au plus tard le **17 décembre 2026 à 23 h 59 (HE)**; demande complète au plus tard le **4 janvier 2027**.
+- Appel dans le secteur des sciences de la santé et de la vie : les déclarations d'intérêt étaient reçues jusqu'au **17 décembre 2026** et ne sont plus acceptées; les demandes complètes, sur invitation d'ISDE seulement, se terminent le **4 janvier 2027 à 23 h 59 (HE)**. Aucun nouvel appel n'est annoncé; ISDE les annonce sur la page du programme, où l'on peut s'inscrire pour en être informé.
 - Non admissibles, entre autres : TPS/TVH, paiements anticipés au-delà de l'accord, intérêts, plans de soutien, frais juridiques, amendes, migration de données autre que vers un fournisseur souverain, capacité de calcul autofournie. Aucuns honoraires de réussite ou conditionnels pour l'obtention du financement.
 - **Questions non tranchées** par le guide : la tarification au jeton comme contrat de service; un routeur ou un revendeur comme fournisseur; les frais d'un routeur. Tant qu'ISDE n'a pas répondu, présumez un contrat direct avec le fournisseur qui exploite l'infrastructure.
 

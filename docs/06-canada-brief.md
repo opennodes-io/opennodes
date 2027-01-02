@@ -1,6 +1,6 @@
 # 06 — OpenNodes for Canada (one-page brief)
 
-*December 2026. Web version: https://opennodes.io/ca · Version française : [06-canada-brief.fr.md](06-canada-brief.fr.md)*
+*December 2026; call status updated 2 January 2027. Web version: https://opennodes.io/ca · Version française : [06-canada-brief.fr.md](06-canada-brief.fr.md)*
 
 ## In one paragraph
 
@@ -16,11 +16,11 @@ A curated seed of serving sites in Canada (hyperscaler regions, Canadian-owned c
 
 ## AI Compute Access Fund: the short version
 
-From ISED's program guide (modified 26 November 2026; the guide prevails):
+From ISED's program guide (version of 26 November 2026; the guide prevails):
 
 - **Up to 80%** of eligible compute costs from a **sovereign** provider (infrastructure, data processing and storage in Canada; incorporated in Canada; Canadian-owned; governance and decision-making in Canada); **up to 50%** from a **Canadian-based** provider (the first three); **nothing** for compute outside Canada. The rate follows the provider; providers may be mixed; total government assistance is capped at 100% of eligible costs.
 - Applicants: organizations in Canada with fewer than 500 FTE developing AI products (section 1.2 of the guide has the full criteria). Inference is eligible. Projects of $100K–$5M ending by 31 March 2030; one application per business number.
-- Current call: health and life sciences. Statement of Interest by **17 December 2026, 11:59 p.m. ET**; full application by **4 January 2027**.
+- Health and life sciences call: Statements of Interest closed on **17 December 2026**; full applications, by ISED's invitation only, close on **4 January 2027, 11:59 p.m. ET**. No next call has been announced; ISED announces calls on its program page, with a sign-up for notices.
 - Not eligible, among others: GST/HST, prepayment beyond the agreement, interest, support plans, legal fees, fines, data migration other than to a sovereign provider, self-supplied compute. No success or contingency fees for obtaining the funding.
 - **Open questions** the guide does not settle: per-token pricing as a service contract; a router or reseller as the provider; a router's fee. Until ISED answers, assume a direct contract with the provider that operates the infrastructure.
 
