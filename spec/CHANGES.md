@@ -1,8 +1,8 @@
 # ONP specification changes
 
-## Reference implementation, not yet released: the Node Kit refuses what it cannot serve (onp-node 0.1.13)
+## Reference implementation, 2026-12-26: the Node Kit refuses what it cannot serve (onp-node 0.1.13)
 
-A test of the project's Helsinki node on 16 December found requests that failed in ways a client could not see. One clarification, no change for clients:
+Draft 0.1 stays at revision 18. Released as onp-node 0.1.13 (PR #52); core, cli, registry and ollama-router are unchanged. A test of the project's Helsinki node on 16 December found requests that failed in ways a client could not see. One clarification, no change for clients:
 
 | # | Where | Change |
 |---|---|---|
